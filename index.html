@@ -78,6 +78,14 @@ main#view{padding:16px 14px calc(var(--nav-h) + 28px + env(safe-area-inset-botto
   main#view{padding:24px 28px 60px}
 }
 
+/* ---------- offline ---------- */
+.netstrip{font-size:13px;text-align:center;padding:7px 12px;color:#fff;background:#4a4a4a;cursor:pointer}
+.netstrip.off{background:#4a4a4a}
+.netstrip.sync{background:var(--blue)}
+.netstrip.bad{background:var(--bad)}
+.installslot:empty{display:none}
+#login .installslot{margin-top:10px}
+.installhint{font-size:12.5px;color:var(--muted);margin-top:10px;text-align:center}
 /* ---------- page bits ---------- */
 .pagehead{display:flex;align-items:center;gap:10px;margin:2px 0 14px;flex-wrap:wrap}
 .pagehead h1{font-size:22px;font-weight:800}
@@ -385,6 +393,7 @@ table.inv-table tr.cat-row td{background:#eef2f8;font-weight:700;text-align:cent
     <div class="field"><label for="loginPin">PIN</label><input id="loginPin" class="input pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="current-password" required></div>
     <div id="loginErr" class="small" style="color:var(--bad);min-height:18px;margin-bottom:8px"></div>
     <button class="btn orange block" id="loginBtn" type="submit">Sign in</button>
+    <div class="installslot"></div>
     <div class="demo-note hidden" id="demoNote"><b>Demo mode.</b> Sample data that stays on this device. Try <b>Boss</b> with PIN <b>1234</b> for the dashboard, or staff <b>Thabo</b> (1111) and <b>Neo</b> (2222).</div>
   </form>
 </div>
@@ -396,6 +405,7 @@ table.inv-table tr.cat-row td{background:#eef2f8;font-weight:700;text-align:cent
     <div class="sp"></div>
     <button class="who" id="whoBtn" onclick="go('#/account')"></button>
   </header>
+  <div class="netstrip hidden" id="netStrip" role="status" onclick="getOutbox().length ? go('#/outbox') : flushOutbox()"></div>
   <div class="demo-strip hidden" id="demoStrip">Demo mode: sample data on this device only</div>
   <div class="layout">
     <nav class="side" id="side"></nav>
@@ -986,37 +996,13 @@ function demoStore(){
   store.set('bmes_demo_db', JSON.stringify(db));
   return demoS;
 }
-async function call(action, payload){
-  const req = Object.assign({ action, token: session && session.token }, payload || {});
-  let res;
-  try {
-    if(DEMO){
-      await sleep(120);
-      res = Core.handle(JSON.parse(JSON.stringify(req)), demoStore());
-    } else {
-      const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(req) });
-      res = await r.json();
-    }
-  } catch(e){
-    console.error(e);
-    res = { ok:false, message:'Could not reach the BMES server. Check your internet connection and try again.' };
-  }
-  if(!res.ok && res.code === 'auth' && action !== 'login'){ signOut(true); }
-  if(!res.ok && res.message === 'Unknown action.') res.message = 'This needs the newest Code.gs. Paste it into Apps Script and deploy a new version.';
-  if(res.ok && res.state) setState(res.state);
-  return res;
-}
-function setState(s){
-  state = s;
-  if(session){ session.user = s.me; store.set('bmes_session', JSON.stringify(session)); }
-  buildNav();
-}
 const can = p => state && (state.me.role === 'boss' || state.me.perms.indexOf(p) >= 0);
 const isBoss = () => state && state.me.role === 'boss';
 
 // ---------- toast & busy buttons ----------
 let toastT = null;
 function toast(msg, bad){
+  if(queuedMsg && !bad){ msg = queuedMsg; queuedMsg = null; }
   const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
   clearTimeout(toastT); toastT = setTimeout(() => t.className = '', bad ? 4200 : 2400);
 }
@@ -1130,20 +1116,44 @@ async function signIn(e){
   });
 }
 function signOut(expired){
-  session = null; state = null;
+  const waiting = session ? getOutbox().length : 0;
+  if(!expired && waiting && !confirm(waiting + (waiting === 1 ? ' entry has' : ' entries have') + " not been sent yet. They stay on this phone and send next time you sign in here. Sign out anyway?")) return false;
+  if(!expired && session) store.del(snapKey()); // the saved copy of the data is removed when you sign out
+  session = null; state = null; serverState = null;
   UI.q = {}; UI.seg = {}; delete UI.agendaDay; delete UI.stmt;
   store.del('bmes_session');
   document.body.classList.remove('signed');
   $('#view').innerHTML = '';
+  updateBanner();
   if(expired) $('#loginErr').textContent = 'Your sign-in ran out. Please sign in again.';
 }
 async function start(){
   document.body.classList.add('signed');
-  $('#view').innerHTML = '<div class="loading"><div class="spin"></div> Loading…</div>';
-  const r = await call('bootstrap');
-  if(!r.ok){ if(r.code !== 'auth') $('#view').innerHTML = `<div class="notice bad">${esc(r.message)}</div><button class="btn" onclick="start()">Try again</button>`; return; }
-  setState(r);
-  if(!location.hash) location.hash = '#/home'; else render();
+  const snap = loadSnapshot();
+  if(snap){
+    // show the saved copy straight away, then refresh it from the server
+    serverState = snap; rebuildState();
+    if(!location.hash) location.hash = '#/home'; else render();
+  } else {
+    $('#view').innerHTML = '<div class="loading"><div class="spin"></div> Loading…</div>';
+  }
+  const r = await rawCall('bootstrap');
+  if(r.netError){
+    setOnline(false);
+    if(!snap) $('#view').innerHTML = `<div class="notice bad">You're offline, and this phone doesn't have a saved copy of the data yet. Connect to the internet once and it will work offline after that.</div><button class="btn" onclick="start()">Try again</button>`;
+    return;
+  }
+  setOnline(true);
+  if(!r.ok){
+    if(r.code === 'auth') return signOut(true);
+    if(!snap) $('#view').innerHTML = `<div class="notice bad">${esc(r.message)}</div><button class="btn" onclick="start()">Try again</button>`;
+    return;
+  }
+  const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  setServerState(r);
+  if(!snap){ if(!location.hash) location.hash = '#/home'; else render(); }
+  else if(!typing && parseHash().parts.length <= 1) render();
+  flushOutbox();
 }
 
 // ---------- form helpers ----------
@@ -1182,6 +1192,237 @@ function confirmDelete(table, id, label, backHash){
       toast('Deleted.'); go(backHash);
     });
   };
+}
+
+// =====================================================================
+// OFFLINE MODE: a saved copy of the data on the phone, and an outbox
+// for jobs, expenses and payments made without a connection.
+// =====================================================================
+let online = true;
+let serverState = null;
+const OFFLINE_OK = { saveJob:'Job', saveExpense:'Expense', savePayment:'Payment' };
+const uid = () => session && session.user && session.user.id;
+const snapKey = () => 'bmes_snap_' + uid();
+const outKey = () => 'bmes_outbox_' + uid();
+function getOutbox(){ try { return JSON.parse(store.get(outKey()) || '[]'); } catch(e){ return []; } }
+function putOutbox(list){ try { store.set(outKey(), JSON.stringify(list)); } catch(e){ toast('This phone is out of storage space. Connect to the internet to send what is waiting.', true); } }
+function loadSnapshot(){ try { return JSON.parse(store.get(snapKey()) || 'null'); } catch(e){ return null; } }
+function saveSnapshot(s){ try { store.set(snapKey(), JSON.stringify(Object.assign({}, s, { savedAt: new Date().toISOString() }))); } catch(e){ /* phone storage full: keep working without a saved copy */ } }
+
+// One request to the server (or to the demo). netError is true when the phone could not reach it.
+async function rawCall(action, payload){
+  const req = Object.assign({ action, token: session && session.token }, payload || {});
+  if(window.__forceOffline) return { ok:false, netError:true };
+  try {
+    if(DEMO){ await sleep(120); return Core.handle(JSON.parse(JSON.stringify(req)), demoStore()); }
+    const r = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(req) });
+    return await r.json();
+  } catch(e){
+    console.warn(e);
+    return { ok:false, netError:true };
+  }
+}
+function setOnline(v){ if(online !== v){ online = v; updateBanner(); if(v) flushOutbox(); } }
+
+async function call(action, payload){
+  let res = await rawCall(action, payload);
+  if(res.netError){
+    setOnline(false);
+    if(OFFLINE_OK[action] && session && serverState) return queueOffline(action, payload || {});
+    return { ok:false, offline:true, message: action === 'login'
+      ? "You're offline. Connect to the internet to sign in."
+      : "You're offline. " + (action === 'saveInvoice' || action === 'saveCertificate' ? 'Invoices, quotes and certificates need a connection, so the server can give them a number.' : 'This needs a connection.') };
+  }
+  setOnline(true);
+  if(!res.ok && res.code === 'auth' && action !== 'login'){ signOut(true); }
+  if(!res.ok && res.message === 'Unknown action.') res.message = 'This needs the newest Code.gs. Paste it into Apps Script and deploy a new version.';
+  if(res.ok && res.state) setServerState(res.state);
+  return res;
+}
+function setServerState(s){
+  serverState = s;
+  if(session){ session.user = s.me; store.set('bmes_session', JSON.stringify(session)); }
+  saveSnapshot(s);
+  rebuildState();
+}
+const setState = setServerState;
+function rebuildState(){
+  if(!serverState) return;
+  state = JSON.parse(JSON.stringify(serverState));
+  getOutbox().filter(i => !i.failed).forEach(i => { try { applyOptimistic(i); } catch(e){ console.warn(e); } });
+  buildNav();
+  updateBanner();
+}
+
+// ---------- the outbox ----------
+let queuedMsg = null;
+function queueOffline(action, payload){
+  const list = getOutbox();
+  const rec = Object.assign({}, payload.record || {});
+  const now = new Date().toISOString();
+  let item = rec.id && String(rec.id).indexOf('tmp_') === 0 ? list.find(i => i.tmpId === rec.id && !i.failed) : null;
+  if(item){
+    // changing something that has not been sent yet: update the waiting entry instead
+    const keep = item.payload.receipt;
+    delete rec.id;
+    item.payload = Object.assign({}, payload, { record: rec });
+    if(!item.payload.receipt && keep) item.payload.receipt = keep;
+    item.label = outboxLabel(action, rec);
+    item.at = now;
+  } else {
+    item = { id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), action, payload: JSON.parse(JSON.stringify(payload)), at: now, label: outboxLabel(action, rec) };
+    if(!rec.id) item.tmpId = 'tmp_' + item.id;
+    list.push(item);
+  }
+  putOutbox(list);
+  rebuildState();
+  queuedMsg = "Saved on this phone. It will send by itself when you're back online.";
+  const tid = item.tmpId || rec.id;
+  const table = { saveJob:'Jobs', saveExpense:'Expenses', savePayment:'Payments' }[action];
+  const shown = state.data[table].find(r => r.id === tid) || Object.assign({ id: tid }, rec);
+  return { ok:true, queued:true, record: shown };
+}
+function outboxLabel(action, r){
+  if(action === 'saveJob') return (r.id ? 'Job update' : 'New job') + ' · ' + (r.client || '') + (r.status ? ' · ' + r.status : '');
+  if(action === 'saveExpense') return 'Expense · ' + money(Number(r.amount) || 0) + ' · ' + (r.description || '');
+  if(action === 'savePayment') return 'Payment · ' + money(Number(r.amount) || 0) + (r.invoiceNo ? ' · INV ' + r.invoiceNo : r.client ? ' · ' + r.client : '');
+  return action;
+}
+
+// Shows a waiting entry in the lists straight away, as if it had been saved.
+function applyOptimistic(item){
+  const me = state.me, rec = item.payload.record || {}, now = item.at;
+  const users = state.users || [];
+  const nameOf = id => { const u = users.find(x => x.id === id); return u ? u.name : (id === me.id ? me.name : ''); };
+  const upsertLocal = (table, row) => {
+    const rows = state.data[table], i = rows.findIndex(r => r.id === row.id);
+    if(i >= 0) rows[i] = Object.assign({}, rows[i], row); else rows.unshift(row);
+  };
+  const base = id => ({ id, createdBy: me.id, createdByName: me.name, createdAt: now });
+  if(item.action === 'saveJob'){
+    const id = rec.id || item.tmpId, ex = state.data.Jobs.find(j => j.id === id);
+    let ids = Array.isArray(rec.assignedTo) ? rec.assignedTo : String(rec.assignedTo || '').split(',').filter(Boolean);
+    if(!isBoss()) ids = ex ? assignees(ex) : [me.id];
+    const planned = PLANNED(rec.status);
+    const row = Object.assign(ex ? {} : base(id), {
+      id, date: rec.date, client: rec.client, location: rec.location || '', service: rec.service || '', task: rec.task || '',
+      description: rec.description || '', technicians: planned ? ids.map(nameOf).join(', ') : (rec.technicians || me.name),
+      status: ex && ex.invoiceNo ? 'Invoiced' : (rec.status || 'Done'), notes: rec.notes || '', time: rec.time || '', contact: rec.contact || '',
+      assignedTo: ids.join(','), assignedNames: ids.map(nameOf).filter(Boolean).join(', '),
+      doneAt: planned ? '' : ((ex && ex.doneAt) || now), updatedAt: now, _pending: true });
+    upsertLocal('Jobs', row);
+  } else if(item.action === 'saveExpense'){
+    const id = rec.id || item.tmpId, ex = state.data.Expenses.find(x => x.id === id);
+    const rc = item.payload.receipt;
+    upsertLocal('Expenses', Object.assign(ex ? {} : base(id), {
+      id, date: rec.date, category: rec.category, description: rec.description, supplier: rec.supplier || '', amount: Number(rec.amount) || 0,
+      method: rec.method || '', jobRef: rec.jobRef || '', receiptUrl: rc ? 'data:' + (rc.mime || 'image/jpeg') + ';base64,' + rc.data : (ex ? ex.receiptUrl : ''), updatedAt: now, _pending: true }));
+  } else if(item.action === 'savePayment'){
+    const id = rec.id || item.tmpId, ex = state.data.Payments.find(x => x.id === id);
+    const no = String(rec.invoiceNo || '').replace(/^INV-?/i, '');
+    const inv = no ? state.data.Invoices.find(i => i.type === 'Invoice' && String(i.number) === no) : null;
+    const amount = Number(rec.amount) || 0;
+    if(inv){
+      const before = ex && String(ex.invoiceNo) === no ? ex.amount : 0;
+      inv.paid = Math.round((inv.paid - before + amount) * 100) / 100;
+      inv.balance = Math.round((inv.total - inv.paid) * 100) / 100;
+      inv.status = inv.balance <= 0.005 ? 'Paid' : inv.paid > 0 ? 'Part paid' : 'Unpaid';
+    }
+    upsertLocal('Payments', Object.assign(ex ? {} : base(id), {
+      id, date: rec.date, invoiceNo: inv ? inv.number : no, client: inv ? inv.client : (rec.client || ''), amount,
+      method: rec.method || 'Cash', reference: rec.reference || '', notes: rec.notes || '', updatedAt: now, _pending: true }));
+  }
+}
+const pendingTag = r => r && r._pending ? '<span class="chip warn" style="margin-left:4px">Not sent yet</span>' : '';
+
+// Sends everything waiting, in order. Stops quietly if the connection drops again.
+let syncing = false;
+async function flushOutbox(){
+  if(syncing || !session || !serverState) return;
+  const list = getOutbox().filter(i => !i.failed);
+  if(!list.length) return updateBanner();
+  syncing = true; updateBanner();
+  let last = null, sent = 0, failed = 0;
+  for(const item of list){
+    const res = await rawCall(item.action, item.payload);
+    if(res.netError){ online = false; break; }
+    online = true;
+    if(res.ok){ putOutbox(getOutbox().filter(i => i.id !== item.id)); sent++; if(res.state) last = res.state; }
+    else if(res.code === 'auth'){ syncing = false; signOut(true); return; }
+    else { putOutbox(getOutbox().map(i => i.id === item.id ? Object.assign(i, { failed: true, error: res.message }) : i)); failed++; }
+  }
+  syncing = false;
+  if(last) setServerState(last); else rebuildState();
+  if(sent) toast(sent === 1 ? 'Sent 1 entry that was waiting.' : 'Sent ' + sent + ' entries that were waiting.');
+  if(failed) setTimeout(() => toast(failed + ' could not be sent. Open "Not sent yet" to see why.', true), sent ? 2600 : 0);
+  const { parts } = parseHash();
+  const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if((sent || failed) && parts.length <= 1 && !typing) render();
+}
+window.addEventListener('online', () => { online = true; updateBanner(); flushOutbox(); });
+window.addEventListener('offline', () => { online = false; updateBanner(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && session) flushOutbox(); });
+setInterval(() => { if(session && getOutbox().some(i => !i.failed)) flushOutbox(); }, 45000);
+
+function updateBanner(){
+  const el = $('#netStrip'); if(!el) return;
+  if(!session){ el.className = 'netstrip hidden'; return; }
+  const ob = getOutbox(), waiting = ob.filter(i => !i.failed).length, bad = ob.filter(i => i.failed).length;
+  let msg = '', cls = '';
+  if(!online){
+    const at = serverState && serverState.savedAt ? new Date(serverState.savedAt) : null;
+    msg = "You're offline." + (at ? ' Showing what was saved ' + (isoOf(at) === todayISO() ? 'at ' + at.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) : 'on ' + fmtDate(isoOf(at))) + '.' : '') + (waiting ? ` ${waiting} waiting to send.` : '');
+    cls = 'off';
+  } else if(syncing){ msg = `Sending ${waiting} saved ${waiting === 1 ? 'entry' : 'entries'}…`; cls = 'sync'; }
+  else if(waiting){ msg = `${waiting} waiting to send. Tap to send now.`; cls = 'sync'; }
+  if(bad) msg += (msg ? ' ' : '') + `${bad} could not be sent. Tap to see.`;
+  el.textContent = msg;
+  el.className = 'netstrip ' + (msg ? cls || 'bad' : 'hidden') + (bad ? ' bad' : '');
+}
+
+route('outbox', (v) => {
+  const ob = getOutbox();
+  v.innerHTML = head('Not sent yet') + `
+    <p class="muted" style="margin-top:-6px">Things saved on this phone while it was offline. They send by themselves when there's a connection.</p>
+    ${ob.length ? `<div class="list">${ob.map(i => `<div class="item"><div class="main"><div class="t">${esc(i.label)}</div><div class="s">${esc(fmtDate(i.at.slice(0,10)))} at ${esc(new Date(i.at).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }))}</div>${i.failed ? `<div class="s wrap" style="color:var(--bad)">Not accepted: ${esc(i.error)}</div>` : ''}</div>
+      <div class="r">${i.failed ? '<span class="chip bad">Problem</span>' : '<span class="chip warn">Waiting</span>'}<div style="margin-top:6px"><button class="btn sm danger" data-drop="${i.id}">Discard</button></div></div></div>`).join('')}</div>
+      <div class="btnrow mt"><button class="btn orange" id="sendNow">Send now</button></div>`
+    : '<div class="empty"><b>Nothing waiting</b>Everything has been sent.</div>'}`;
+  if($('#sendNow')) $('#sendNow').onclick = e => busy(e.currentTarget, 'Sending…', async () => {
+    putOutbox(getOutbox().map(i => { delete i.failed; delete i.error; return i; }));
+    await flushOutbox();
+    if(!online) toast("Still offline. It will send when you're connected.", true);
+    render();
+  });
+  v.onclick = e => {
+    const b = e.target.closest('[data-drop]'); if(!b) return;
+    if(!confirm('Discard this entry? It will not be sent.')) return;
+    putOutbox(getOutbox().filter(i => i.id !== b.dataset.drop));
+    rebuildState(); render();
+  };
+});
+
+// ---------- installing the app ----------
+let installEvt = null;
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+function installHTML(){
+  if(isStandalone()) return '';
+  if(installEvt) return '<button class="btn ghost block installbtn" type="button" onclick="installApp()">Install the BMES app</button>';
+  if(isIOS()) return '<div class="installhint">To install on iPhone: tap Share in Safari, then <b>Add to Home Screen</b>.</div>';
+  return '<div class="installhint">To install: open the browser menu, then <b>Install app</b> or <b>Add to Home screen</b>.</div>';
+}
+function refreshInstall(){ $$('.installslot').forEach(el => el.innerHTML = installHTML()); }
+async function installApp(){
+  if(!installEvt) return;
+  installEvt.prompt();
+  try { const c = await installEvt.userChoice; if(c && c.outcome === 'accepted') toast('Installing BMES…'); } catch(e){}
+  installEvt = null; refreshInstall();
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; refreshInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; refreshInstall(); toast('BMES is installed. Open it from your home screen.'); });
+if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline support not available', e)));
 }
 
 // ---------- documents: invoice / quote, certificate, statement ----------
@@ -1490,7 +1731,7 @@ function agendaRow(j, o){
     : '';
   return `<div class="item agrow" data-go="${j.id}">
     <div class="agtime">${esc(j.time || 'Any time')}</div>
-    <div class="main"><div class="t">${esc(j.client)}</div><div class="s wrap">${esc(j.task)}</div>
+    <div class="main"><div class="t">${esc(j.client)}${pendingTag(j)}</div><div class="s wrap">${esc(j.task)}</div>
       <div class="s">${[j.location, o.showWho ? (j.assignedNames || 'Not assigned') : '', o.showDate ? fmtDate(j.date) : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
     <div class="r">${jobChip(j)}${act ? `<div style="margin-top:6px">${act}</div>` : ''}</div></div>`;
 }
@@ -1601,7 +1842,7 @@ route('jobs', (v, p, q) => {
     const query = UI.q.jobs || '';
     const rows = state.data.Jobs.filter(j => (seg === 'all' || (seg === 'todo' ? PLANNED(j.status) : seg === 'open' ? isDoneJob(j) && !j.invoiceNo : !!j.invoiceNo)) && matches(j, query, ['client','description','task','location','service','technicians','assignedNames','invoiceNo'])).sort(byDateDesc);
     $('#jobList').innerHTML = rows.length ? rows.slice(0, 300).map(j => `
-      <a class="item" href="#/jobs/${j.id}"><div class="main"><div class="t">${esc(j.client)}</div><div class="s">${esc(j.service ? j.service + ' · ' : '')}${esc(j.description || j.task)}</div><div class="s">${esc(PLANNED(j.status) ? (j.assignedNames || 'Not assigned') : j.technicians)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
+      <a class="item" href="#/jobs/${j.id}"><div class="main"><div class="t">${esc(j.client)}${pendingTag(j)}</div><div class="s">${esc(j.service ? j.service + ' · ' : '')}${esc(j.description || j.task)}</div><div class="s">${esc(PLANNED(j.status) ? (j.assignedNames || 'Not assigned') : j.technicians)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
       <div class="r"><div class="small muted">${esc(fmtDate(j.date))}</div><div style="margin-top:4px">${j.invoiceNo ? `<span class="chip good">INV ${esc(j.invoiceNo)}</span>` : PLANNED(j.status) || j.status === 'Follow-up needed' ? jobChip(j) : '<span class="chip">Not invoiced</span>'}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} job${rows.length === 1 ? '' : 's'}</span></div>`
       : '<div class="empty"><b>No jobs here</b>Tap “Log a job” after finishing work.</div>';
@@ -1957,7 +2198,7 @@ route('payments', (v, p, q) => {
     const month = todayISO().slice(0,7);
     const mt = rows.filter(x => (x.date||'').slice(0,7) === month).reduce((a, x) => a + x.amount, 0);
     $('#payList').innerHTML = rows.length ? rows.slice(0, 300).map(x => `
-      <a class="item" href="#/payments/${x.id}"><div class="main"><div class="t">${esc(x.client)}</div><div class="s">${x.invoiceNo ? 'INV ' + esc(x.invoiceNo) + ' · ' : ''}${esc(x.method)}${isBoss() ? ' · by ' + esc(x.createdByName) : ''}</div></div>
+      <a class="item" href="#/payments/${x.id}"><div class="main"><div class="t">${esc(x.client)}${pendingTag(x)}</div><div class="s">${x.invoiceNo ? 'INV ' + esc(x.invoiceNo) + ' · ' : ''}${esc(x.method)}${isBoss() ? ' · by ' + esc(x.createdByName) : ''}</div></div>
       <div class="r"><div class="amt">${money(x.amount)}</div><div class="small muted">${esc(fmtDate(x.date))}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} payments</span><span>This month: <b>${money(mt)}</b></span></div>`
       : '<div class="empty"><b>No payments yet</b>Record money as soon as it comes in.</div>';
@@ -2026,7 +2267,7 @@ route('expenses', (v, p) => {
     const month = todayISO().slice(0,7);
     const mt = rows.filter(x => (x.date||'').slice(0,7) === month).reduce((a, x) => a + x.amount, 0);
     $('#expList').innerHTML = rows.length ? rows.slice(0, 300).map(x => `
-      <a class="item" href="#/expenses/${x.id}"><div class="main"><div class="t">${esc(x.description)}</div><div class="s">${esc(x.category)}${x.supplier ? ' · ' + esc(x.supplier) : ''}${isBoss() ? ' · ' + esc(x.createdByName) : ''}${x.receiptUrl ? ' · receipt' : ''}</div></div>
+      <a class="item" href="#/expenses/${x.id}"><div class="main"><div class="t">${esc(x.description)}${pendingTag(x)}</div><div class="s">${esc(x.category)}${x.supplier ? ' · ' + esc(x.supplier) : ''}${isBoss() ? ' · ' + esc(x.createdByName) : ''}${x.receiptUrl ? ' · receipt' : ''}</div></div>
       <div class="r"><div class="amt">${money(x.amount)}</div><div class="small muted">${esc(fmtDate(x.date))}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} expenses</span><span>This month: <b>${money(mt)}</b></span></div>`
       : '<div class="empty"><b>No expenses yet</b>Add parts, fuel and other costs here.</div>';
@@ -2338,6 +2579,9 @@ route('account', (v) => {
       ${fInput('aOld', 'Current PIN', '', { type:'password', attrs:'inputmode="numeric" autocomplete="current-password" maxlength="8"' })}
       ${fInput('aNew', 'New PIN (4 to 8 digits)', '', { type:'password', attrs:'inputmode="numeric" autocomplete="new-password" maxlength="8"' })}
       <button class="btn" id="aSave">Change PIN</button></div>
+    <div class="card"><h2>App</h2><div class="installslot">${installHTML()}</div>
+      <div class="btnrow mt"><a class="btn ghost" href="#/outbox">Not sent yet (${getOutbox().length})</a></div>
+      <p class="small muted mt">The app works without internet. Jobs, expenses${isBoss() ? ' and payments' : ''} saved offline send by themselves when you're back online. Invoices, quotes and certificates need a connection.</p></div>
     <div class="card"><div class="btnrow"><button class="btn ghost" id="aRefresh">Refresh data</button><button class="btn danger" id="aOut">Sign out</button></div>
       ${DEMO ? '<div class="btnrow mt"><button class="btn ghost" id="aReset">Reset demo data</button></div>' : ''}
       <p class="small muted mt">${DEMO ? 'Demo mode: sample data stored only on this device.' : 'Connected to the BMES Google Sheet.'}</p></div>`;
@@ -2346,8 +2590,8 @@ route('account', (v) => {
     if(!res.ok) return toast(res.message, true);
     $('#aOld').value = ''; $('#aNew').value = ''; toast('PIN changed.');
   });
-  $('#aRefresh').onclick = e => busy(e.currentTarget, 'Refreshing…', async () => { const r = await call('bootstrap'); if(r.ok){ setState(r); toast('Up to date.'); } else toast(r.message, true); });
-  $('#aOut').onclick = () => { signOut(); location.hash = ''; };
+  $('#aRefresh').onclick = e => busy(e.currentTarget, 'Refreshing…', async () => { await flushOutbox(); const r = await call('bootstrap'); if(r.ok){ setServerState(r); toast('Up to date.'); render(); } else toast(r.message, true); });
+  $('#aOut').onclick = () => { if(signOut() !== false) location.hash = ''; };
   if($('#aReset')) $('#aReset').onclick = () => { if(!confirm('Reset all demo data?')) return; store.del('bmes_demo_db'); demoS = null; signOut(); location.hash = ''; };
 });
 
@@ -2687,6 +2931,7 @@ function seedDemo(){
 // ---------- start up ----------
 (function(){
   $$('img[data-logo]').forEach(i => i.src = LOGO);
+  refreshInstall();
   if(DEMO){ $('#demoNote').classList.remove('hidden'); $('#demoStrip').classList.remove('hidden'); }
   const last = store.get('bmes_last_name'); if(last) $('#loginName').value = last;
   if(session && session.token) start();

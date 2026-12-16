@@ -193,6 +193,21 @@ main#view{padding:16px 14px calc(var(--nav-h) + 28px + env(safe-area-inset-botto
 .totalsbox div{display:flex;justify-content:space-between;padding:2px 0}
 .totalsbox .big{font-weight:800;font-size:17px;border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
 
+/* ---------- quick job logging ---------- */
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.chips.scroll{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.chips.scroll::-webkit-scrollbar{display:none}
+.chipbtn{flex:none;border:1.5px solid var(--line);background:#fff;color:var(--text);border-radius:999px;padding:8px 13px;font-size:14px;font-weight:600;min-height:40px;cursor:pointer;white-space:nowrap}
+.chipbtn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.chipbtn.add{border-style:dashed;color:var(--navy);white-space:normal;text-align:left;font-size:13px;padding:6px 10px;min-height:34px}
+#svcChips .chipbtn{font-size:13.5px;padding:7px 11px;min-height:38px}
+#phraseBox{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-auto-columns:max-content;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+#phraseBox .chipbtn.add{white-space:nowrap}
+.chipbtn.add::before{content:'+ ';color:var(--orange);font-weight:800}
+.chipbtn:disabled{opacity:.4}
+details.more{border:1.5px solid var(--line);border-radius:10px;padding:0 12px;margin:4px 0 6px;background:#fcfbf8}
+details.more summary{cursor:pointer;font-weight:700;font-size:14px;padding:12px 0;min-height:44px;list-style-position:inside}
+details.more .morebody{padding-bottom:4px}
 /* ---------- agenda ---------- */
 .agnav{display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .agnav .input{flex:1;min-height:40px;padding:8px 10px}
@@ -216,13 +231,27 @@ main#view{padding:16px 14px calc(var(--nav-h) + 28px + env(safe-area-inset-botto
 .whobox{display:flex;flex-wrap:wrap;gap:0 18px}
 .field .whobox label.check{display:flex;text-transform:none;letter-spacing:0;font-size:15px;color:var(--text);margin:0}
 .agtoday{display:flex;justify-content:space-between;align-items:center;gap:10px;text-decoration:none;color:inherit;margin-bottom:12px}
+/* ---------- team ranking ---------- */
+.rank{display:grid;gap:4px}
+.rankrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line-2);text-decoration:none;color:inherit}
+.rankrow:last-child{border-bottom:0}
+.rankrow .pos{flex:none;width:30px;height:30px;border-radius:50%;background:var(--cream);display:flex;align-items:center;justify-content:center;font-weight:800;font-family:'Archivo',sans-serif}
+.rankrow .pos.first{background:var(--orange);color:#fff}
+.rankrow .main{flex:1;min-width:0}
+.rankrow .rt{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.rankrow .rn{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums;font-size:14px}
+.rankrow .track{height:10px;background:var(--line-2);border-radius:0 4px 4px 0;margin:6px 0 5px}
+.rankrow .fill{height:100%;background:#257de0;border-radius:0 4px 4px 0;min-width:2px}
+.rankrow .rs{font-size:12.5px;color:var(--muted)}
 /* ---------- dashboard ---------- */
-.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;grid-auto-flow:dense}
 @media(min-width:760px){.kpis{grid-template-columns:repeat(3,1fr)}}
 .kpi{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:13px 14px}
 .kpi .l{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .kpi .v{font-family:'Archivo',sans-serif;font-weight:800;font-size:22px;margin:4px 0 2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi .d{font-size:12px;color:var(--muted)}
+@media(max-width:759px){.kpis .kpi.hl:first-child:nth-last-child(odd),.kpis .kpi.wide{grid-column:1/-1}}
+@media(min-width:760px){.kpis.four{grid-template-columns:repeat(4,1fr)}}
 .kpi.hl{background:var(--navy);border-color:var(--navy);color:#fff}
 .kpi.hl .l,.kpi.hl .d{color:#c5cee0}
 @media(max-width:380px){.kpi .v{font-size:19px}}
@@ -421,6 +450,7 @@ var DEFAULT_SETTINGS = {
   serviceTypes: 'Bakery equipment repair\nElectrical\nRefrigeration\nAir conditioning\nPlumbing\nCanopy cleaning\nConstruction\nAppliance repair\nGeneral maintenance',
   expenseCategories: 'Parts and materials\nFuel and transport\nWages\nTools and equipment\nRent and utilities\nAirtime and data\nSubcontractors\nOther',
   paymentMethods: 'Bank transfer\nCash\nOrange Money\nMyZaka\nSmega\nCard\nCheque',
+  workPhrases: 'Fault found and fixed\nTested and working\nCleaned and serviced\nReplaced worn parts\nReturn visit needed\nClient to buy parts\nBakery equipment repair: Replaced motor bearings\nBakery equipment repair: Replaced drive belt\nBakery equipment repair: Replaced heating element\nBakery equipment repair: Replaced thermostat\nElectrical: Fixed wiring fault\nElectrical: Replaced circuit breaker\nElectrical: Replaced socket outlets\nRefrigeration: Regassed unit\nRefrigeration: Replaced fan motor\nRefrigeration: Replaced door seals\nAir conditioning: Serviced and regassed\nAir conditioning: Cleaned filters\nPlumbing: Unblocked drain\nPlumbing: Fixed leak\nPlumbing: Replaced pipe section\nCanopy cleaning: Degreased hoods, filters and ducts\nAppliance repair: Replaced faulty part',
   certTitle: 'Certificate',
   certSubtitle: 'Canopy Cleaning Certification',
   certEngaged: 'Bakery and Delicatessen',
@@ -814,6 +844,28 @@ function saveUser(req, me, S){
   });
 }
 
+function deleteUser(req, me, S){
+  mustBoss(me);
+  return S.lock(function(){
+    var users = S.read('Users');
+    var u = users.filter(function(x){ return x.id === req.id; })[0];
+    if(!u) throw UserError('That person has already been removed.');
+    if(u.id === me.id) throw UserError('You cannot remove yourself.');
+    if(u.role === 'boss' && users.filter(function(x){ return x.role === 'boss' && x.active !== 'no'; }).length <= 1) throw UserError('There must always be at least one boss.');
+    var nameOf = function(id){ var x = users.filter(function(y){ return y.id === id; })[0]; return x ? x.name : ''; };
+    S.read('Jobs').forEach(function(j){
+      var ids = str(j.assignedTo).split(',').filter(Boolean);
+      if(ids.indexOf(u.id) < 0 || !(j.status === 'Scheduled' || j.status === 'In progress')) return;
+      var rest = ids.filter(function(x){ return x !== u.id; });
+      var rec = {}; TABLES.Jobs.forEach(function(h){ rec[h] = j[h]; });
+      rec.assignedTo = rest.join(','); rec.assignedNames = rest.map(nameOf).filter(Boolean).join(', ');
+      S.update('Jobs', 'id', j.id, rec);
+    });
+    S.remove('Users', 'id', u.id);
+    return { id: u.id, name: u.name };
+  });
+}
+
 function changePin(req, me, S){
   var u = S.read('Users').filter(function(x){ return x.id === me.id; })[0];
   if(hashPin(str(req.oldPin), u.salt) !== u.pinHash) throw UserError('Your current PIN is wrong.');
@@ -835,7 +887,7 @@ function saveSettings(req, me, S){
 
 // ---------- the single entry point ----------
 var WRITE_ACTIONS = { saveJob:saveJob, saveInvoice:saveInvoice, savePayment:savePayment, saveExpense:saveExpense,
-  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, changePin:changePin, saveSettings:saveSettings };
+  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, deleteUser:deleteUser, changePin:changePin, saveSettings:saveSettings };
 
 function handle(req, S){
   try {
@@ -950,6 +1002,7 @@ async function call(action, payload){
     res = { ok:false, message:'Could not reach the BMES server. Check your internet connection and try again.' };
   }
   if(!res.ok && res.code === 'auth' && action !== 'login'){ signOut(true); }
+  if(!res.ok && res.message === 'Unknown action.') res.message = 'This needs the newest Code.gs. Paste it into Apps Script and deploy a new version.';
   if(res.ok && res.state) setState(res.state);
   return res;
 }
@@ -1319,6 +1372,94 @@ function printDoc(html, landscape){
 }
 const safeName = s => String(s||'').replace(/[^A-Za-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
+// ---------- figures shown at the top of each page ----------
+function kpiStrip(items){
+  return `<div class="kpis ${items.length === 4 ? 'four' : ''}">${items.map(k => `<div class="kpi ${k.hl ? 'hl' : ''}"><div class="l">${esc(k.l)}</div><div class="v" ${k.bad ? 'style="color:var(--bad)"' : ''}>${k.v}</div><div class="d">${k.d || ''}</div></div>`).join('')}</div>`;
+}
+function monthKeys(){
+  const t = parseISO(todayISO());
+  const prev = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+  return { cur: todayISO().slice(0,7), prev: isoOf(prev).slice(0,7), prevName: prev.toLocaleDateString('en-GB', { month:'long' }), year: todayISO().slice(0,4) };
+}
+const sumOf = (rows, f) => rows.reduce((t, x) => t + (f ? f(x) : x.amount), 0);
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+// latest certificate per client and type that ends within 30 days or has already ended (not renewed)
+function certsDue(){
+  const latest = {};
+  state.data.Certificates.forEach(c => { const k = (c.client||'').toLowerCase() + '|' + (c.subtitle||'').toLowerCase(); if(!latest[k] || latest[k].validTo < c.validTo) latest[k] = c; });
+  return Object.values(latest).map(c => Object.assign({ st: certStatus(c) }, c)).filter(c => c.st.left <= 30).sort((a, b) => a.st.left - b.st.left);
+}
+function certsDueCard(list, note){
+  return `<div class="card"><h2>Certificates due for renewal</h2>${list.length
+    ? `<div class="list flat" style="margin-top:0;border-top:0">${list.map(c => `<div class="item"><div class="main"><div class="t">${esc(c.client)}</div><div class="s">${esc(c.subtitle)} · ends ${esc(fmtDate(c.validTo))}</div></div><div class="r"><span class="chip ${c.st.cls}">${esc(c.st.label)}</span><div style="margin-top:6px"><a class="btn sm ghost" href="#/certificates/new?renew=${c.id}">Renew</a></div></div></div>`).join('')}</div>${note ? `<p class="small muted">${note}</p>` : ''}`
+    : '<div class="empty" style="padding:18px 8px">None in the next 30 days.</div>'}</div>`;
+}
+
+function jobsKpis(){
+  const m = monthKeys(), today = todayISO(), J = state.data.Jobs;
+  const doneM = J.filter(j => isDoneJob(j) && (j.date||'').slice(0,7) === m.cur).length;
+  const doneP = J.filter(j => isDoneJob(j) && (j.date||'').slice(0,7) === m.prev).length;
+  const notInv = J.filter(j => isDoneJob(j) && !j.invoiceNo).length;
+  const todo = J.filter(j => PLANNED(j.status)).length;
+  const late = J.filter(j => PLANNED(j.status) && isBooked(j) && j.date < today).length;
+  const items = [
+    { l:'Done this month', v: doneM, d: `${doneP} in ${m.prevName}`, hl:true },
+    { l:'To do', v: todo, d: late ? `<span style="color:var(--bad)">${late} overdue</span>` : 'None overdue' }
+  ];
+  if(can('invoices')) items.push({ l:'Not invoiced yet', v: notInv, d: 'Finished jobs with no invoice' });
+  return kpiStrip(items);
+}
+function invoicesKpis(){
+  const m = monthKeys(), od = Number(state.settings.overdueDays) || 30, today = todayISO();
+  const inv = state.data.Invoices.filter(i => i.type === 'Invoice');
+  const thisM = inv.filter(i => (i.date||'').slice(0,7) === m.cur);
+  const unpaid = inv.filter(i => i.balance > 0.005);
+  const overdue = unpaid.filter(i => daysBetween(i.date, today) > od);
+  const quotes = state.data.Invoices.filter(i => i.type === 'Quote' && i.status === 'Open');
+  return kpiStrip([
+    { l:'Invoiced this month', v: money(sumOf(thisM, i => i.total)), d: plural(thisM.length, 'invoice'), hl:true },
+    { l:'Owed now', v: money(sumOf(unpaid, i => i.balance)), d: plural(unpaid.length, 'unpaid invoice') },
+    { l:'Overdue', v: money(sumOf(overdue, i => i.balance)), d: `${overdue.length} over ${od} days`, bad: overdue.length > 0 },
+    { l:'Open quotes', v: money(sumOf(quotes, i => i.total)), d: plural(quotes.length, 'quote') + ' waiting' }
+  ]);
+}
+function paymentsKpis(){
+  const m = monthKeys(), P = state.data.Payments;
+  const cur = P.filter(p => (p.date||'').slice(0,7) === m.cur), prev = P.filter(p => (p.date||'').slice(0,7) === m.prev), yr = P.filter(p => (p.date||'').slice(0,4) === m.year);
+  const owed = sumOf(state.data.Invoices.filter(i => i.type === 'Invoice' && i.balance > 0.005), i => i.balance);
+  return kpiStrip([
+    { l:'Collected this month', v: money(sumOf(cur)), d: plural(cur.length, 'payment'), hl:true },
+    { l:'Last month', v: money(sumOf(prev)), d: m.prevName },
+    { l:'This year', v: money(sumOf(yr)), d: plural(yr.length, 'payment') },
+    { l:'Still owed', v: money(owed), d: 'On unpaid invoices' }
+  ]);
+}
+function expensesKpis(){
+  const m = monthKeys(), X = state.data.Expenses;
+  const cur = X.filter(x => (x.date||'').slice(0,7) === m.cur), prev = X.filter(x => (x.date||'').slice(0,7) === m.prev), yr = X.filter(x => (x.date||'').slice(0,4) === m.year);
+  const cat = {}; cur.forEach(x => cat[x.category] = (cat[x.category]||0) + x.amount);
+  const top = Object.entries(cat).sort((a, b) => b[1] - a[1])[0];
+  return kpiStrip([
+    { l:'Spent this month', v: money(sumOf(cur)), d: plural(cur.length, 'expense'), hl:true },
+    { l:'Last month', v: money(sumOf(prev)), d: m.prevName },
+    { l:'This year', v: money(sumOf(yr)), d: plural(yr.length, 'expense') },
+    { l:'Biggest this month', v: top ? esc(top[0]) : '—', d: top ? money(top[1]) : 'Nothing yet' }
+  ]);
+}
+function certificatesKpis(due){
+  const m = monthKeys(), C = state.data.Certificates;
+  const latest = {}; C.forEach(c => { const k = (c.client||'').toLowerCase() + '|' + (c.subtitle||'').toLowerCase(); if(!latest[k] || latest[k].validTo < c.validTo) latest[k] = c; });
+  const L = Object.values(latest).map(c => certStatus(c));
+  const issued = C.filter(c => (c.issueDate||'').slice(0,7) === m.cur).length;
+  return kpiStrip([
+    { l:'Valid now', v: L.filter(s => s.left >= 0).length, d: 'Clients covered', hl:true },
+    { l:'Ending in 30 days', v: L.filter(s => s.left >= 0 && s.left <= 30).length, d: 'Call to book the next service' },
+    { l:'Expired', v: L.filter(s => s.left < 0).length, d: 'Not renewed yet', bad: L.some(s => s.left < 0) },
+    { l:'Issued this month', v: issued, d: plural(C.length, 'certificate') + ' in total' }
+  ]);
+}
+
 // ===================== DAILY AGENDA =====================
 const PLANNED = s => s === 'Scheduled' || s === 'In progress';
 const isDoneJob = j => !PLANNED(j.status);
@@ -1466,6 +1607,7 @@ route('jobs', (v, p, q) => {
       : '<div class="empty"><b>No jobs here</b>Tap “Log a job” after finishing work.</div>';
   };
   v.innerHTML = head(isBoss() ? 'Jobs done' : 'My jobs', null, `<a class="btn orange fab" href="#/jobs/new">${icon('plus','style="width:18px;height:18px"')} Log a job</a>`) + `
+    ${jobsKpis()}
     <div class="toolbar">${searchBox('jq', 'Search client, work, technician', UI.q.jobs)}
       <div class="seg" id="jseg">${[['all','All'],['todo','To do'],['open','Not invoiced'],['inv','Invoiced']].map(([k,l]) => `<button data-k="${k}" class="${seg === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="list" id="jobList"></div>`;
@@ -1474,18 +1616,111 @@ route('jobs', (v, p, q) => {
   draw();
 });
 
+// ---------- quick job logging helpers ----------
+const DEFAULT_PHRASES = ['Fault found and fixed','Tested and working','Cleaned and serviced','Replaced worn parts','Return visit needed','Client to buy parts',
+  'Bakery equipment repair: Replaced motor bearings','Bakery equipment repair: Replaced drive belt','Bakery equipment repair: Replaced heating element','Bakery equipment repair: Replaced thermostat',
+  'Electrical: Fixed wiring fault','Electrical: Replaced circuit breaker','Electrical: Replaced socket outlets',
+  'Refrigeration: Regassed unit','Refrigeration: Replaced fan motor','Refrigeration: Replaced door seals',
+  'Air conditioning: Serviced and regassed','Air conditioning: Cleaned filters',
+  'Plumbing: Unblocked drain','Plumbing: Fixed leak','Plumbing: Replaced pipe section',
+  'Canopy cleaning: Degreased hoods, filters and ducts','Appliance repair: Replaced faulty part'].join('\n');
+function phrasesFor(service){
+  const src = state.settings.workPhrases != null ? state.settings.workPhrases : DEFAULT_PHRASES;
+  const own = [], general = [];
+  lines(src).forEach(l => {
+    const m = l.match(/^([^:]{2,40}):\s*(.+)$/);
+    if(m){ if(service && m[1].trim().toLowerCase() === service.toLowerCase()) own.push(m[2].trim()); }
+    else general.push(l);
+  });
+  return own.concat(general).slice(0, 10);
+}
+const chipRow = (id, items, cur, cls) => `<div class="chips ${cls||''}" id="${id}">${items.map(x => `<button type="button" class="chipbtn ${x === cur ? 'on' : ''}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+function jobsNewestFirst(){ return state.data.Jobs.slice().sort((a, b) => (b.date||'').localeCompare(a.date||'') || (b.createdAt||'').localeCompare(a.createdAt||'')); }
+function recentClients(){
+  const seen = new Set(), out = [];
+  jobsNewestFirst().forEach(j => { const k = (j.client||'').trim().toLowerCase(); if(k && !seen.has(k)){ seen.add(k); out.push(j.client.trim()); } });
+  return out.slice(0, 10);
+}
+function lastJobFor(client){ const k = String(client||'').trim().toLowerCase(); return k ? jobsNewestFirst().find(j => (j.client||'').trim().toLowerCase() === k) : null; }
+
+function wireJobHelpers(){
+  const setService = v => {
+    $('#jService').value = v;
+    $$('#svcChips .chipbtn').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    drawPhrases();
+  };
+  const drawPhrases = () => { const box = $('#phraseBox'); if(box) box.innerHTML = phrasesFor(val('jService')).map(p => `<button type="button" class="chipbtn add" data-v="${esc(p)}">${esc(p)}</button>`).join(''); };
+  const fillFromLast = name => {
+    const lj = lastJobFor(name), hint = $('#lastHint');
+    if(!lj){ if(hint) hint.textContent = ''; return; }
+    const filled = [];
+    if($('#jLoc') && !val('jLoc') && lj.location){ $('#jLoc').value = lj.location; filled.push('site'); }
+    if(!val('jService') && lj.service){ setService(lj.service); filled.push('type of work'); }
+    if(hint) hint.textContent = filled.length ? 'Filled in the ' + filled.join(' and ') + ' from their last job.' : '';
+  };
+  $$('#svcChips .chipbtn').forEach(b => b.onclick = () => setService(val('jService') === b.dataset.v ? '' : b.dataset.v));
+  $$('#clientChips .chipbtn').forEach(b => b.onclick = () => {
+    $('#jClient').value = b.dataset.v;
+    $$('#clientChips .chipbtn').forEach(x => x.classList.toggle('on', x === b));
+    fillFromLast(b.dataset.v);
+  });
+  $('#jClient').addEventListener('change', () => fillFromLast(val('jClient')));
+  const pb = $('#phraseBox');
+  if(pb) pb.onclick = e => {
+    const b = e.target.closest('.chipbtn'); if(!b) return;
+    const ta = $('#jDesc'); let t = ta.value.trim();
+    if(t && !/[.!?]$/.test(t)) t += '.';
+    ta.value = (t ? t + ' ' : '') + b.dataset.v + '.';
+    b.disabled = true;
+  };
+  drawPhrases();
+}
+
 function jobForm(v, id, q){
   const j = id ? state.data.Jobs.find(x => x.id === id) : null;
   if(id && !j) return v.innerHTML = head('Job', '#/jobs') + '<div class="notice bad">That job was not found.</div>';
   const s = state.settings, boss = isBoss();
-  const r = j ? Object.assign({}, j) : { date: q.date || todayISO(), technicians: state.me.name, status: q.plan === '1' ? 'Scheduled' : 'Done', client: q.client || '', assignedTo: q.to || '', time:'', task:'', contact:'' };
+  const quick = !j && q.plan !== '1';
+  const last = (quick && UI.lastLog) || {};
+  const r = j ? Object.assign({}, j) : { date: q.date || last.date || todayISO(), technicians: last.technicians || state.me.name, status: q.plan === '1' ? 'Scheduled' : 'Done', client: q.client || '', assignedTo: q.to || '', time:'', task:'', contact:'', location:'', service:'' };
   if(j && q.finish === '1' && PLANNED(r.status)) r.status = 'Done';
   const assigned = assignees(r);
-  const plannedNow = PLANNED(r.status);
   const canEdit = !j || boss || j.createdBy === state.me.id || assigned.indexOf(state.me.id) >= 0;
   const users = boss ? (state.users || []).filter(u => u.active) : [];
   const statuses = j && j.invoiceNo ? ['Done'] : Core.JOB_STATUSES;
   const title = j ? (isBooked(j) ? 'Job for ' + fmtDate(j.date) : 'Job') : (q.plan === '1' ? 'Book a job' : 'Log a job');
+  const rc = !j ? recentClients() : [];
+  const clientField = `<div class="field"><label for="jClient">Client</label><input id="jClient" type="text" value="${esc(r.client)}" list="clientList" placeholder="Type a name, or tap a recent client" autocomplete="off">${rc.length ? chipRow('clientChips', rc, r.client, 'scroll') : ''}<div class="hint" id="lastHint"></div></div>`;
+  const svcField = `<div class="field"><label>Type of work</label><input type="hidden" id="jService" value="${esc(r.service||'')}">${chipRow('svcChips', lines(s.serviceTypes), r.service)}</div>`;
+  const descField = `<div class="field"><label for="jDesc">Work done</label><textarea id="jDesc" placeholder="Tap the phrases below, or type">${esc(r.description||'')}</textarea><div class="chips" id="phraseBox"></div>${!boss && j && isBooked(j) ? '' : ''}</div>`;
+  const techField = fInput('jTech', 'Technician(s)', r.technicians || r.assignedNames || state.me.name);
+  const dateStatus = `<div class="grid g2">${fInput('jDate', 'Date', r.date, { type:'date' })}${fSelect('jStatus', 'Status', statuses, j && j.invoiceNo ? 'Done' : r.status)}</div>`;
+  const locTime = `<div class="grid g2 stack">${fInput('jLoc', 'Site / location', r.location, { ph:'e.g. Main branch, Mogoditshane' })}${fInput('jTime', 'Time (optional)', r.time, { type:'time' })}</div>`;
+  const notesField = fArea('jNotes', 'Notes (optional)', r.notes, { rows:2, ph:'Parts still needed, return visit, etc.' });
+
+  let formBody;
+  if(quick){
+    formBody = `${clientField}${svcField}${descField}
+      <details class="more" id="more"><summary>More details <span class="small muted" id="moreSum"></span></summary>
+        <div class="morebody">${dateStatus}${locTime}${techField}${notesField}</div></details>
+      ${clientDatalist()}
+      <div class="btnrow mt"><button class="btn orange" id="jSave">Save job</button><button class="btn ghost" id="jAgain">Save and log another</button></div>`;
+  } else {
+    formBody = `${j && j.invoiceNo ? `<div class="notice good">Invoiced on invoice ${esc(j.invoiceNo)}.</div>` : ''}
+      ${q.finish === '1' ? '<div class="notice">Tap what you did (or type it), then save to mark the job done.</div>' : ''}
+      ${dateStatus}${clientField}${locTime}${svcField}
+      ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
+      ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
+      ${boss ? `<div class="field"><label>Who is doing it</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${assigned.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>` : ''}
+      <div id="doneBox">${descField}${techField}</div>
+      ${notesField}
+      ${clientDatalist()}
+      ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave">${j ? 'Save' : 'Book job'}</button></div>` : ''}
+      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}</div>` : ''}
+      ${j && boss ? '<div class="btnrow mt"><button class="btn danger" id="jDel">Delete</button></div>' : ''}
+      ${j ? `<p class="small muted mt">${isBooked(j) ? 'Booked' : 'Logged'} by ${esc(j.createdByName)} on ${esc(fmtDate((j.createdAt||'').slice(0,10)))}${j.assignedNames ? ' · given to ' + esc(j.assignedNames) : ''}${j.doneAt ? ' · finished ' + esc(fmtDate(j.doneAt.slice(0,10))) : ''}</p>` : ''}`;
+  }
+
   v.innerHTML = head(title, q.plan === '1' || (j && isBooked(j)) ? '#/agenda' : '#/jobs') + `
     ${j && isBooked(j) && !boss ? `<div class="card" style="background:var(--navy);color:#fff;border-color:var(--navy)">
       <div class="small" style="opacity:.75">${esc(fmtDate(j.date))}${j.time ? ' at ' + esc(j.time) : ''}</div>
@@ -1495,43 +1730,35 @@ function jobForm(v, id, q){
       ${j.contact ? `<div class="small" style="opacity:.85">Contact: ${esc(j.contact)}${/\d{6,}/.test(j.contact.replace(/\s/g,'')) ? ` · <a style="color:#FF8552" href="tel:${esc(j.contact.replace(/[^\d+]/g,''))}">Call</a>` : ''}</div>` : ''}
       ${j.status === 'Scheduled' ? '<div class="btnrow mt"><button class="btn orange" id="jStart">Start job</button></div>' : ''}
     </div>` : ''}
-    <div class="card">
-      ${j && j.invoiceNo ? `<div class="notice good">Invoiced on invoice ${esc(j.invoiceNo)}.</div>` : ''}
-      ${q.finish === '1' ? '<div class="notice">Write what you did, then save to mark the job done.</div>' : ''}
-      <div class="grid g2">${fInput('jDate', 'Date', r.date, { type:'date' })}${fSelect('jStatus', 'Status', statuses, j && j.invoiceNo ? 'Done' : r.status)}</div>
-      ${fInput('jClient', 'Client', r.client, { list:'clientList', ph:'Client or business name' })}
-      <div class="grid g2 stack">${fInput('jLoc', 'Site / location', r.location, { ph:'e.g. Main branch, Mogoditshane' })}${fInput('jTime', 'Time (optional)', r.time, { type:'time' })}</div>
-      ${fSelect('jService', 'Type of work', lines(s.serviceTypes), r.service, { blank:'Choose…' })}
-      ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
-      ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
-      ${boss ? `<div class="field"><label>Who is doing it</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${assigned.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>` : ''}
-      <div id="doneBox">
-        ${fArea('jDesc', 'Work done', r.description, { ph:'What was fixed, replaced or serviced', hint: boss ? '' : 'Fill this in when you finish.' })}
-        ${fInput('jTech', 'Technician(s)', r.technicians || r.assignedNames || state.me.name)}
-      </div>
-      ${fArea('jNotes', 'Notes (optional)', r.notes, { rows:2, ph:'Parts still needed, return visit, etc.' })}
-      ${clientDatalist()}
-      ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave">${j ? 'Save' : q.plan === '1' ? 'Book job' : 'Save job'}</button></div>` : ''}
-      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}</div>` : ''}
-      ${j && boss ? '<div class="btnrow mt"><button class="btn danger" id="jDel">Delete</button></div>' : ''}
-      ${j ? `<p class="small muted mt">${isBooked(j) ? 'Booked' : 'Logged'} by ${esc(j.createdByName)} on ${esc(fmtDate((j.createdAt||'').slice(0,10)))}${j.assignedNames ? ' · given to ' + esc(j.assignedNames) : ''}${j.doneAt ? ' · finished ' + esc(fmtDate(j.doneAt.slice(0,10))) : ''}</p>` : ''}
-    </div>`;
-  const sync = () => { const pl = PLANNED(val('jStatus')); $('#doneBox').style.display = pl && !boss ? 'none' : ''; if(boss) $('#jTech').closest('.field').style.display = pl ? 'none' : ''; };
+    <div class="card">${formBody}</div>`;
+
+  wireJobHelpers();
+  const sync = () => {
+    const pl = PLANNED(val('jStatus'));
+    if($('#doneBox')) $('#doneBox').style.display = pl && !boss ? 'none' : '';
+    if(boss && !quick) $('#jTech').closest('.field').style.display = pl ? 'none' : '';
+  };
   $('#jStatus').onchange = sync; sync();
+  const sum = () => { if($('#moreSum')) $('#moreSum').textContent = '· ' + (val('jDate') === todayISO() ? 'Today' : fmtDate(val('jDate'))) + ', ' + (val('jTech') || state.me.name); };
+  if(quick){ sum(); ['jDate','jTech'].forEach(i => $('#' + i).addEventListener('input', sum)); }
   if(q.finish === '1') setTimeout(() => $('#jDesc') && $('#jDesc').focus(), 50);
   if($('#jStart')) $('#jStart').onclick = e => busy(e.currentTarget, 'Starting…', async () => { const res = await quickJob(j, { status:'In progress' }, 'Job started. Good luck!'); if(res.ok) render(); });
-  if($('#jSave')) $('#jSave').onclick = e => busy(e.currentTarget, 'Saving…', async () => {
+  const save = (btn, again) => busy(btn, 'Saving…', async () => {
     const rec = { id: j && j.id, date: val('jDate'), status: val('jStatus'), client: val('jClient'), location: val('jLoc'), time: val('jTime'), service: val('jService'),
       task: $('#jTask') ? val('jTask') : r.task, contact: $('#jContact') ? val('jContact') : r.contact,
-      assignedTo: boss ? $$('.whobox input:checked').map(x => x.value) : assigned,
+      assignedTo: boss && $('.whobox') ? $$('.whobox input:checked').map(x => x.value) : assigned,
       description: val('jDesc'), technicians: val('jTech'), notes: val('jNotes') };
     const res = await call('saveJob', { record: rec });
-    if(!res.ok) return toast(res.message, true);
+    if(!res.ok){ if(quick && /date|technician/i.test(res.message) && $('#more')) $('#more').open = true; return toast(res.message, true); }
     const pl = PLANNED(res.record.status);
-    toast(!j ? (pl ? 'Job booked' + (res.record.assignedNames ? ' for ' + res.record.assignedNames : '') + '.' : 'Job saved.') : (!pl && j && PLANNED(j.status) ? 'Job marked done. Nice work.' : 'Saved.'));
+    if(again){ UI.lastLog = { date: rec.date, technicians: rec.technicians }; toast('Saved. Next job.'); return go('#/jobs/new?n=' + Date.now()); }
+    UI.lastLog = null;
+    toast(!j ? (pl ? 'Job booked' + (res.record.assignedNames ? ' for ' + res.record.assignedNames : '') + '.' : 'Job saved.') : (!pl && PLANNED(j.status) ? 'Job marked done. Nice work.' : 'Saved.'));
     if(pl || (j && isBooked(j) && !boss)) go('#/agenda?d=' + res.record.date);
     else go('#/jobs/' + res.record.id);
   });
+  if($('#jSave')) $('#jSave').onclick = e => save(e.currentTarget, false);
+  if($('#jAgain')) $('#jAgain').onclick = e => save(e.currentTarget, true);
   if($('#jDel')) $('#jDel').onclick = e => confirmDelete('Jobs', j.id, 'this job', '#/jobs')(e.currentTarget);
 }
 
@@ -1562,6 +1789,7 @@ route('invoices', (v, p, q) => {
       : `<div class="empty"><b>No ${seg === 'Invoice' ? 'invoices' : 'quotes'} here</b></div>`;
   };
   v.innerHTML = head('Invoices and quotes', null, `<a class="btn orange fab" href="#/invoices/new?type=${seg}">${icon('plus','style="width:18px;height:18px"')} New ${seg === 'Invoice' ? 'invoice' : 'quote'}</a>`) + `
+    ${invoicesKpis()}
     <div class="toolbar"><div class="seg" id="iseg">${['Invoice','Quote'].map(k => `<button data-k="${k}" class="${seg === k ? 'on' : ''}">${k}s</button>`).join('')}</div>
     ${seg === 'Invoice' ? `<div class="seg" id="fseg">${[['all','All'],['unpaid','Not paid'],['paid','Paid']].map(([k,l]) => `<button data-k="${k}" class="${fil === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${searchBox('iq', 'Search client or number', UI.q.inv)}</div>
@@ -1735,6 +1963,7 @@ route('payments', (v, p, q) => {
       : '<div class="empty"><b>No payments yet</b>Record money as soon as it comes in.</div>';
   };
   v.innerHTML = head('Payments received', null, `<a class="btn orange fab" href="#/payments/new">${icon('plus','style="width:18px;height:18px"')} Payment</a>`) + `
+    ${paymentsKpis()}
     <div class="toolbar">${searchBox('pq', 'Search client, invoice, method', UI.q.pay)}</div><div class="list" id="payList"></div>`;
   $('#pq').oninput = e => { UI.q.pay = e.target.value; draw(); };
   draw();
@@ -1803,6 +2032,7 @@ route('expenses', (v, p) => {
       : '<div class="empty"><b>No expenses yet</b>Add parts, fuel and other costs here.</div>';
   };
   v.innerHTML = head('Expenses', null, `<a class="btn orange fab" href="#/expenses/new">${icon('plus','style="width:18px;height:18px"')} Expense</a>`) + `
+    ${expensesKpis()}
     <div class="toolbar">${searchBox('eq', 'Search expenses', UI.q.exp)}</div><div class="list" id="expList"></div>`;
   $('#eq').oninput = e => { UI.q.exp = e.target.value; draw(); };
   draw();
@@ -1872,6 +2102,7 @@ route('certificates', (v, p, q) => {
   if(p[0] === 'new') return certEditor(v, null, q);
   if(p[0] && p[1] === 'edit') return certEditor(v, p[0], q);
   if(p[0]) return certView(v, p[0]);
+  const due = certsDue();
   const draw = () => {
     const query = UI.q.cert || '';
     const rows = state.data.Certificates.filter(c => matches(c, query, ['client','subtitle','number','technician'])).sort((a, b) => (b.issueDate||'').localeCompare(a.issueDate||''));
@@ -1881,6 +2112,7 @@ route('certificates', (v, p, q) => {
       : '<div class="empty"><b>No certificates yet</b></div>';
   };
   v.innerHTML = head('Certificates', null, `<a class="btn orange fab" href="#/certificates/new">${icon('plus','style="width:18px;height:18px"')} Certificate</a>`) + `
+    ${certificatesKpis(due)}${due.length ? certsDueCard(due, 'Tap Renew to make the next certificate with the same details.') : ''}<h2 class="agday mt2">All certificates</h2>
     <div class="toolbar">${searchBox('cq', 'Search client or type', UI.q.cert)}</div><div class="list" id="certList"></div>`;
   $('#cq').oninput = e => { UI.q.cert = e.target.value; draw(); };
   draw();
@@ -1990,13 +2222,59 @@ route('statements', (v, p, q) => {
 
 // ===================== TEAM (boss) =====================
 const PERM_LABELS = { jobs:'Log jobs and see their agenda', invoices:'Make invoices and quotes', expenses:'Add expenses', certificates:'Make certificates' };
+// who did a job: the people it was given to, or whoever logged it
+const jobDoers = j => { const a = assignees(j); return a.length ? a : (j.createdBy ? [j.createdBy] : []); };
+function teamPerformance(per){
+  const [from, to, perLabel] = periodRange(per);
+  const today = todayISO();
+  const staff = (state.users || []).filter(u => u.role === 'staff');
+  const invByNo = {}; state.data.Invoices.forEach(i => { if(i.type === 'Invoice') invByNo[String(i.number)] = i; });
+  const rows = staff.map(u => {
+    const mine = state.data.Jobs.filter(j => jobDoers(j).indexOf(u.id) >= 0);
+    const inP = mine.filter(j => j.date >= from && j.date <= to);
+    const done = inP.filter(isDoneJob);
+    const booked = inP.filter(j => isBooked(j) && (j.date < today || isDoneJob(j)));
+    const bookedDone = booked.filter(isDoneJob);
+    const onTime = bookedDone.filter(j => !j.doneAt || j.doneAt.slice(0,10) <= j.date).length;
+    const late = mine.filter(j => isBooked(j) && PLANNED(j.status) && j.date < today).length;
+    const follow = inP.filter(j => j.status === 'Follow-up needed').length;
+    const value = done.reduce((t, j) => { const inv = j.invoiceNo && invByNo[String(j.invoiceNo)]; return t + (inv ? inv.total / Math.max(1, jobDoers(j).length) : 0); }, 0);
+    return { u, done: done.length, booked: booked.length, bookedDone: bookedDone.length, onTime, late, follow, value,
+      rate: booked.length ? Math.round(100 * bookedDone.length / booked.length) : null };
+  }).sort((a, b) => b.done - a.done || b.value - a.value || a.late - b.late || a.u.name.localeCompare(b.u.name));
+  return { rows, perLabel };
+}
 route('team', (v, p) => {
   if(!isBoss()) return go('#/home');
   if(p[0]) return userForm(v, p[0] === 'new' ? null : p[0]);
   const users = (state.users||[]).slice().sort((a, b) => (b.role === 'boss') - (a.role === 'boss') || a.name.localeCompare(b.name));
+  const per = UI.seg.perf || 'month';
+  const { rows, perLabel } = teamPerformance(per);
+  const max = Math.max(1, ...rows.map(r => r.done));
+  const rankHTML = rows.length ? `<div class="rank">${rows.map((r, i) => `
+      <a class="rankrow" href="#/team/${r.u.id}">
+        <div class="pos ${i === 0 && r.done ? 'first' : ''}">${i + 1}</div>
+        <div class="main">
+          <div class="rt"><b>${esc(r.u.name)}</b>${r.u.active ? '' : ' <span class="chip bad">Switched off</span>'}<span class="rn">${r.done} job${r.done === 1 ? '' : 's'} done</span></div>
+          <div class="track"><div class="fill" style="width:${(100 * r.done / max).toFixed(1)}%"></div></div>
+          <div class="rs">${[
+            r.rate === null ? 'No booked jobs' : `${r.bookedDone} of ${r.booked} booked jobs done (${r.rate}%)`,
+            r.bookedDone ? `${r.onTime} finished on the day` : '',
+            r.value ? `${money(r.value)} invoiced` : '',
+            r.follow ? `${r.follow} need a follow-up` : '',
+            r.late ? `<span style="color:var(--bad)">${r.late} booked job${r.late === 1 ? '' : 's'} overdue</span>` : ''
+          ].filter(Boolean).join(' · ')}</div>
+        </div></a>`).join('')}</div>` : '<div class="empty">Add employees below to see how they are doing.</div>';
   v.innerHTML = head('Team', null, `<a class="btn orange fab" href="#/team/new">${icon('plus','style="width:18px;height:18px"')} Add person</a>`) + `
-    <p class="muted" style="margin-top:-6px">Each person signs in with their own name and PIN. Staff only ever see what they entered themselves. Only bosses record payments and see the dashboard, statements and everyone's records.</p>
+    <div class="card"><h2>Performance <span class="muted">${esc(perLabel)}</span></h2>
+      <div class="seg" id="pseg" style="margin-bottom:12px">${[['month','This month'],['3m','3 months'],['year','This year'],['all','All time']].map(([k,l]) => `<button data-k="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${rankHTML}
+      <p class="small muted mt">Ranked by jobs completed. A job counts for everyone it was given to, or for whoever logged it. Invoiced value is shared between the people on the job.</p>
+    </div>
+    <h2 class="agday mt2">Everyone</h2>
+    <p class="muted small" style="margin-top:-4px">Each person signs in with their own name and PIN. Staff only ever see what they entered and the jobs given to them. Only bosses record payments and see the dashboard, statements and everyone's records.</p>
     <div class="list">${users.map(u => `<a class="item" href="#/team/${u.id}"><div class="main"><div class="t">${esc(u.name)}</div><div class="s">${u.role === 'boss' ? 'Boss, full access' : u.perms.map(x => PERM_LABELS[x]).join(', ') || 'No access yet'}</div></div><div class="r">${u.active ? (u.role === 'boss' ? '<span class="chip info">Boss</span>' : '<span class="chip">Staff</span>') : '<span class="chip bad">Switched off</span>'}</div></a>`).join('')}</div>`;
+  $$('#pseg button').forEach(b => b.onclick = () => { UI.seg.perf = b.dataset.k; render(); });
 });
 function userForm(v, id){
   const u = id ? (state.users||[]).find(x => x.id === id) : null;
@@ -2007,8 +2285,9 @@ function userForm(v, id){
       ${fSelect('uRole', 'Access', ['staff','boss'], r.role)}
       <div id="permBox"><div class="section">What they can do</div>${Core.PERMS.map(pm => `<label class="check"><input type="checkbox" value="${pm}" ${r.perms.indexOf(pm) >= 0 ? 'checked' : ''}> ${esc(PERM_LABELS[pm])}</label>`).join('')}</div>
       ${fInput('uPin', u ? 'New PIN (leave blank to keep theirs)' : 'PIN', '', { type:'password', attrs:'inputmode="numeric" autocomplete="new-password" maxlength="8"', hint:'4 to 8 digits. Tell them in person.' })}
-      ${u ? `<label class="check"><input type="checkbox" id="uActive" ${r.active ? 'checked' : ''}> Can sign in (untick when someone leaves)</label>` : ''}
+      ${u ? `<label class="check"><input type="checkbox" id="uActive" ${r.active ? 'checked' : ''}> Can sign in (untick to pause someone without removing them)</label>` : ''}
       <div class="btnrow mt"><button class="btn orange" id="uSave">${u ? 'Save' : 'Add person'}</button></div>
+      ${u && u.id !== state.me.id ? `<div class="section">Remove</div><p class="small muted" style="margin-top:0">Removing ${esc(u.name)} stops them signing in for good. Jobs, expenses and certificates they already recorded stay in the records. Booked jobs they haven't finished go back to "Not assigned yet" on the agenda.</p><button class="btn danger" id="uDel">Remove ${esc(u.name)}</button>` : ''}
     </div>`;
   const syncRole = () => $('#permBox').classList.toggle('hidden', val('uRole') === 'boss');
   $('#uRole').onchange = syncRole; syncRole();
@@ -2018,6 +2297,14 @@ function userForm(v, id){
     if(!res.ok) return toast(res.message, true);
     toast('Saved.'); go('#/team');
   });
+  if($('#uDel')) $('#uDel').onclick = e => {
+    if(!confirm('Remove ' + u.name + '? They will not be able to sign in again. This cannot be undone.')) return;
+    busy(e.currentTarget, 'Removing…', async () => {
+      const res = await call('deleteUser', { id: u.id });
+      if(!res.ok) return toast(res.message, true);
+      toast(u.name + ' has been removed.'); go('#/team');
+    });
+  };
 }
 
 // ===================== SETTINGS (boss) =====================
@@ -2031,7 +2318,7 @@ route('settings', (v) => {
       <div class="card"><h2>Company details</h2>${F('companyName','Name on invoices')}${F('companyLegal','Legal name on certificates')}${F('address','Address')}<div class="grid g2">${F('phone','Cell')}${F('email','Email')}</div>${F('footerLine','Statement footer line')}</div>
       <div class="card"><h2>Banking details</h2>${F('bankName','Bank')}${F('bankAccountName','Account name')}<div class="grid g2">${F('bankAccountNo','Account number')}${F('bankBranch','Branch code')}</div></div>
       <div class="card"><h2>Numbers and money</h2><div class="grid g2">${F('nextInvoiceNo','Next invoice number',{ type:'number', hint:'Used only if higher than the last one saved.' })}${F('nextQuoteNo','Next quote number',{ type:'number' })}${F('vatRate','VAT %',{ type:'number' })}${F('overdueDays','Overdue after (days)',{ type:'number' })}</div></div>
-      <div class="card"><h2>Lists</h2>${A('serviceTypes','Types of work (one per line)',{ rows:5 })}${A('expenseCategories','Expense categories (one per line)',{ rows:5 })}${A('paymentMethods','Payment methods (one per line)',{ rows:4 })}</div>
+      <div class="card"><h2>Lists</h2>${A('serviceTypes','Types of work (one per line)',{ rows:5 })}${A('expenseCategories','Expense categories (one per line)',{ rows:5 })}${A('paymentMethods','Payment methods (one per line)',{ rows:4 })}${s.workPhrases != null ? A('workPhrases','Work done phrases (one per line). Start a line with a type of work and a colon, like "Plumbing: Fixed leak", to show it only for that type.',{ rows:8 }) : ''}</div>
       <div class="card"><h2>Certificate defaults</h2>${F('certTitle','Title')}${F('certSubtitle','Type of certification')}${F('certEngaged','Engaged for')}${A('certRegs','Regulations line',{ rows:3 })}${A('certDesc','Description of work',{ rows:3 })}${F('certValidMonths','Valid for (months)',{ type:'number' })}</div>
     </div>
     <div class="btnrow mt"><button class="btn orange" id="stSave">Save settings</button></div>`;
@@ -2221,9 +2508,7 @@ function renderDashboard(v){
   const meth = {}; payP.forEach(p => meth[p.method] = (meth[p.method]||0) + p.amount);
   const methRows = Object.entries(meth).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v);
   // certificates due
-  const certDue = d.Certificates.map(c => Object.assign({ st: certStatus(c) }, c)).filter(c => c.st.left <= 30 && c.st.left >= -60);
-  const latestPer = {}; d.Certificates.forEach(c => { const k = c.client + '|' + c.subtitle; if(!latestPer[k] || latestPer[k].validTo < c.validTo) latestPer[k] = c; });
-  const certRows = certDue.filter(c => latestPer[c.client + '|' + c.subtitle].id === c.id).sort((a, b) => a.st.left - b.st.left);
+  const certRows = certsDue();
   const todayJobs = d.Jobs.filter(j => isBooked(j) && j.date === today), todayDone = todayJobs.filter(isDoneJob).length;
   const lateJobs = d.Jobs.filter(j => isBooked(j) && j.date < today && PLANNED(j.status));
   const openJobs = d.Jobs.filter(j => isDoneJob(j) && !j.invoiceNo && j.date >= isoOf(new Date(now.getFullYear(), now.getMonth() - 2, 1)));
@@ -2237,9 +2522,13 @@ function renderDashboard(v){
       <div class="kpi"><div class="l">Invoiced</div><div class="v">${money(invoiced)}</div><div class="d">${invP.length} invoices, ${perLabel}</div></div>
       <div class="kpi"><div class="l">Collected</div><div class="v">${money(collected)}</div><div class="d">${payP.length} payments${invoiced ? ' · ' + pct + '% of invoiced' : ''}</div></div>
       <div class="kpi"><div class="l">Expenses</div><div class="v">${money(spent)}</div><div class="d">${expP.length} expenses, ${perLabel}</div></div>
-      <div class="kpi hl"><div class="l">Collected minus expenses</div><div class="v">${money(net)}</div><div class="d">Cash left over, ${perLabel}</div></div>
+      <div class="kpi hl wide"><div class="l">Collected minus expenses</div><div class="v">${money(net)}</div><div class="d">Cash left over, ${perLabel}</div></div>
       <div class="kpi"><div class="l">Owed to BMES now</div><div class="v">${money(owed)}</div><div class="d">${unpaid.length} unpaid invoices</div></div>
       <div class="kpi"><div class="l">Overdue</div><div class="v" style="color:${overdueAmt > 0 ? 'var(--bad)' : 'inherit'}">${money(overdueAmt)}</div><div class="d">${overdue.length} invoices over ${od} days</div></div>
+    
+      <div class="kpi"><div class="l">Jobs done</div><div class="v">${jobsP.length}</div><div class="d">${perLabel}</div></div>
+      <div class="kpi"><div class="l">Not invoiced yet</div><div class="v">${d.Jobs.filter(j => isDoneJob(j) && !j.invoiceNo).length}</div><div class="d">Finished jobs with no invoice</div></div>
+      <div class="kpi"><div class="l">Certificates due</div><div class="v">${certRows.length}</div><div class="d">Ending soon or expired</div></div>
     </div>
     <a class="card agtoday" href="#/agenda"><div><b>Today's agenda</b><div class="small muted">${todayJobs.length ? `${todayJobs.length} job${todayJobs.length === 1 ? '' : 's'} booked · ${todayDone} done` : 'Nothing booked yet'}${lateJobs.length ? ` · <span style="color:var(--bad)">${lateJobs.length} not finished from earlier days</span>` : ''}</div></div><span class="btn sm ghost">Open</span></a>
     ${openJobs.length || openQuotes.length || certRows.length ? `<div class="notice">${[
@@ -2265,7 +2554,7 @@ function renderDashboard(v){
       <div class="card"><h2>Team <span class="muted">${perLabel}</span></h2>${teamRows.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th class="n">Jobs</th><th class="n">Invoiced</th><th class="n">Payments in</th><th class="n">Spent</th></tr></thead><tbody>${teamRows.map(t => `<tr><td>${esc(t.n)}</td><td class="n">${t.jobs}</td><td class="n">${t.invN ? money(t.inv) : '—'}</td><td class="n">${t.pay ? money(t.pay) : '—'}</td><td class="n">${t.exp ? money(t.exp) : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No activity in this period.</div>'}</div>
       <div class="card"><h2>How clients paid <span class="muted">${perLabel}</span></h2>${methRows.length ? hbars(methRows, '#257de0') : '<div class="empty">No payments in this period.</div>'}</div>
     </div>
-    <div class="card mt"><h2>Certificates due for renewal</h2>${certRows.length ? `<div class="list" style="border:0">${certRows.map(c => `<div class="item" style="padding-left:0;padding-right:0"><div class="main"><div class="t">${esc(c.client)}</div><div class="s">${esc(c.subtitle)} · ends ${esc(fmtDate(c.validTo))}</div></div><div class="r"><span class="chip ${c.st.cls}">${esc(c.st.label)}</span><div style="margin-top:6px"><a class="btn sm ghost" href="#/certificates/new?renew=${c.id}">Renew</a></div></div></div>`).join('')}</div><p class="small muted">A good time to call these clients and book the next service.</p>` : '<div class="empty">None in the next 30 days.</div>'}</div>`;
+    <div class="mt">${certsDueCard(certRows, 'A good time to call these clients and book the next service.')}</div>`;
   $$('#dseg button').forEach(b => b.onclick = () => { UI.seg.dash = b.dataset.k; render(); });
   const draw = () => { const a = $('#chMonthly'), b = $('#chNet'); if(a) monthlyChart(a, months); if(b) netChart(b, months); };
   chartJobs.push(draw);

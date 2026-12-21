@@ -1512,7 +1512,7 @@ function invoiceDocHTML(d, s){
     <div class="inv-company-meta">${esc(s.address)}<br>Cell: ${esc(s.phone)}<br>E-mail: ${esc(s.email)}</div>
     <hr class="inv-divider">
     <div class="inv-top">
-      <div><div class="to-label">Name / Address</div><div class="to-lines">${esc(d.client) || '—'}${d.location ? '<br>' + esc(d.location) : ''}${d.address ? '<br>' + esc(d.address) : ''}</div></div>
+      <div><div class="to-label">Name / Address</div><div class="to-lines">${esc(d.client) || '—'}${(d.location || d.address) ? '<br>' + esc(d.location || d.address) : ''}</div></div>
       <div class="doc-meta">
         <div class="doc-title">${esc(type)}</div>
         <div>Date: ${d.date ? esc(d.date.replace(/-/g,'/')) : '—'}</div>
@@ -1778,7 +1778,7 @@ const lcs = s => String(s == null ? '' : s).trim().toLowerCase();
 
 // ---------- file names and PDF settings for each document ----------
 function invoiceFileName(inv){
-  return ['BMES', inv.type, inv.number, inv.client, inv.location, (inv.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf';
+  return ['BMES', inv.type, inv.number, inv.client, inv.location || inv.address, (inv.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf';
 }
 const INVOICE_BREAKS = 'tbody tr, thead tr, .inv-totals tr, .inv-notes, .inv-prepared, .inv-bottom-row, .inv-top, .inv-vatreg, .inv-company-meta';
 function invoicePdf(inv){ return { width:800, filename: invoiceFileName(inv), breaks: INVOICE_BREAKS }; }
@@ -1787,7 +1787,18 @@ function statementPdf(o){ return { width:800, filename:`BMES_Statement_${safeNam
 
 // ---------- clients and branches ----------
 function clientNames(){ const seen = new Set(), out = []; (state.clients||[]).forEach(c => { const k = lcs(c.name); if(k && !seen.has(k)){ seen.add(k); out.push(c.name); } }); return out.sort((a, b) => a.localeCompare(b)); }
-function branchesOf(client){ const k = lcs(client); return (state.clients||[]).filter(c => lcs(c.name) === k && c.location).map(c => c.location); }
+function branchesOf(client){
+  const k = lcs(client), seen = new Set(), out = [];
+  (state.clients||[]).filter(c => lcs(c.name) === k).forEach(c => [c.location, c.address].forEach(x => { if(x && !seen.has(lcs(x))){ seen.add(lcs(x)); out.push(x); } }));
+  return out;
+}
+const DEFAULT_CATEGORIES = ['BAKERY EQUIPMENT','ELECTRICAL','REFRIGERATION','PLUMBING','AIR CONDITIONING','CANOPY CLEANING','CONSTRUCTION','APPLIANCES','MAINTENANCE','LABOUR AND TRANSPORT'];
+function invoiceCategories(){
+  const used = (state.priceBook || []).map(e => (e.cat||'').toUpperCase()).filter(Boolean);
+  const out = [], seen = new Set();
+  DEFAULT_CATEGORIES.concat(used).forEach(c => { if(!seen.has(c)){ seen.add(c); out.push(c); } });
+  return out.slice(0, 16);
+}
 function clientEntry(client, location){
   const k = lcs(client), l = lcs(location), all = (state.clients||[]).filter(c => lcs(c.name) === k);
   return all.find(c => lcs(c.location) === l) || (l ? null : all.find(c => c.address || c.emails)) || all[0] || null;
@@ -1841,7 +1852,7 @@ function emailDoc(kind, id){
   if(kind === 'invoice'){
     const inv = state.data.Invoices.find(x => x.id === id); if(!inv) return null;
     const first = (inv.items||[]).map(c => (c.items||[])[0]).find(Boolean);
-    return { kind, id, title: inv.type + ' ' + inv.number, doc: inv.type.toLowerCase(), number: inv.number, client: inv.client, location: inv.location || '',
+    return { kind, id, title: inv.type + ' ' + inv.number, doc: inv.type.toLowerCase(), number: inv.number, client: inv.client, location: inv.location || inv.address || '',
       job: first ? lcs(first.item) : '', html: invoiceDocHTML(inv, state.settings), pdf: invoicePdf(inv), back: '#/invoices/' + inv.id };
   }
   if(kind === 'certificate'){
@@ -2246,12 +2257,12 @@ route('invoices', (v, p, q) => {
     const query = UI.q.inv || '';
     if(seg === 'Clients') return drawClients(query);
     let rows = state.data.Invoices.filter(i => i.type === seg && matches(i, query, ['client','location','number','notes','preparedBy']));
-    if(cf) rows = rows.filter(i => lcs(i.client) === lcs(cf.client) && (cf.location == null || lcs(i.location) === lcs(cf.location)));
+    if(cf) rows = rows.filter(i => lcs(i.client) === lcs(cf.client) && (cf.location == null || lcs(i.location || i.address) === lcs(cf.location)));
     if(seg === 'Invoice' && fil !== 'all') rows = rows.filter(i => fil === 'unpaid' ? i.status !== 'Paid' : i.status === 'Paid');
     rows.sort((a, b) => (b.date||'').localeCompare(a.date||'') || (parseInt(String(b.number).replace(/\D/g,''))||0) - (parseInt(String(a.number).replace(/\D/g,''))||0));
     const owed = rows.reduce((a, i) => a + (i.type === 'Invoice' ? Math.max(i.balance, 0) : 0), 0);
     $('#invList').innerHTML = rows.length ? rows.slice(0, 300).map(i => `
-      <a class="item" href="#/invoices/${i.id}"><div class="main"><div class="t">${esc(i.client)}${i.location ? ' <span class="muted" style="font-weight:600">· ' + esc(i.location) + '</span>' : ''}</div><div class="s">${esc(i.type)} ${esc(i.number)} · ${esc(fmtDate(i.date))}</div></div>
+      <a class="item" href="#/invoices/${i.id}"><div class="main"><div class="t">${esc(i.client)}${(i.location || i.address) ? ' <span class="muted" style="font-weight:600">· ' + esc(i.location || i.address) + '</span>' : ''}</div><div class="s">${esc(i.type)} ${esc(i.number)} · ${esc(fmtDate(i.date))}</div></div>
       <div class="r"><div class="amt">${money(i.total)}</div><div style="margin-top:4px">${statusChip(i)}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} ${seg === 'Invoice' ? 'invoices' : 'quotes'}</span>${seg === 'Invoice' ? `<span>Still owed: <b>${money(owed)}</b></span>` : ''}</div>`
       : `<div class="empty"><b>No ${seg === 'Invoice' ? 'invoices' : 'quotes'} here</b></div>`;
@@ -2261,7 +2272,8 @@ route('invoices', (v, p, q) => {
     const groups = {};
     state.data.Invoices.filter(i => i.type === 'Invoice').forEach(i => {
       const g = groups[lcs(i.client)] || (groups[lcs(i.client)] = { name: i.client, total: 0, owed: 0, n: 0, last: '', br: {} });
-      const bk = lcs(i.location), b = g.br[bk] || (g.br[bk] = { location: i.location || '', total: 0, owed: 0, n: 0, last: '' });
+      const place = i.location || i.address || '';
+      const bk = lcs(place), b = g.br[bk] || (g.br[bk] = { location: place, total: 0, owed: 0, n: 0, last: '' });
       [g, b].forEach(x => { x.total += i.total; x.owed += Math.max(i.balance, 0); x.n++; if(i.date > x.last) x.last = i.date; });
     });
     const list = Object.values(groups).filter(g => !query || lcs(g.name).includes(lcs(query)) || Object.values(g.br).some(b => lcs(b.location).includes(lcs(query))))
@@ -2296,7 +2308,7 @@ function invoiceView(v, id){
   v.innerHTML = head(inv.type + ' ' + inv.number, '#/invoices', statusChip(inv)) + `
     <div class="cols2">
       <div class="card">
-        <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd>${inv.location ? `<dt>Branch</dt><dd>${esc(inv.location)}</dd>` : ''}<dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
+        <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd>${(inv.location || inv.address) ? `<dt>Branch</dt><dd>${esc(inv.location || inv.address)}</dd>` : ''}<dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
         ${inv.type === 'Invoice' ? `<dt>Paid</dt><dd>${money(inv.paid)}</dd><dt>Balance</dt><dd>${money(inv.balance)}</dd>` : `<dt>Status</dt><dd>${esc(inv.status)}</dd>`}
         <dt>Made by</dt><dd>${esc(inv.createdByName)}</dd></dl>
         <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
@@ -2355,9 +2367,9 @@ function invoiceEditor(v, id, q){
           <div class="grid g2">${fInput('iDate', 'Date', d.date, { type:'date' })}${fInput('iNo', d.type + ' number', ex ? d.number : 'Given when saved', { attrs:'disabled' })}</div>
           ${fInput('iOrder', 'Order number (optional)', d.orderNo)}
           <div class="section">Client</div>
-          ${fInput('iClient', 'Company name', d.client, { list:'clientList', attrs:'autocomplete="off"' })}
-          ${fInput('iLoc', 'Branch / site (optional)', d.location, { list:'locList', ph:'e.g. Airport Junction', attrs:'autocomplete="off"' })}<datalist id="locList"></datalist>
-          ${fInput('iAddr', 'Address', d.address)}
+          ${fInput('iClient', 'Company name', d.client, { list:'clientList', attrs:'autocomplete="off"', ph:'e.g. Tsetseng Retail Group' })}
+          ${fInput('iLoc', 'Branch / address', d.location || d.address, { list:'locList', ph:'e.g. Airport Junction', attrs:'autocomplete="off"' })}<datalist id="locList"></datalist>
+          <div class="chips scroll" id="locChips" style="margin:-4px 0 12px"></div>
           ${fInput('iVat', 'Customer VAT reg (optional)', d.vatReg)}
           ${fInput('iPrep', 'Prepared by', d.preparedBy)}
           ${clientDatalist()}${itemDatalists()}
@@ -2375,7 +2387,7 @@ function invoiceEditor(v, id, q){
       <div class="ed-preview" id="prev"></div>
     </div>`;
   const read = () => {
-    d.date = val('iDate'); d.orderNo = val('iOrder'); d.client = val('iClient'); d.location = val('iLoc'); d.address = val('iAddr'); d.vatReg = val('iVat'); d.preparedBy = val('iPrep');
+    d.date = val('iDate'); d.orderNo = val('iOrder'); d.client = val('iClient'); d.location = val('iLoc'); d.address = ''; d.vatReg = val('iVat'); d.preparedBy = val('iPrep');
     d.discount = Number(val('iDisc')) || 0; d.vatRate = Number(val('iVatRate')) || 0; d.vatOn = $('#iVatOn').checked; d.notes = $('#iNotes').value;
   };
   const preview = () => {
@@ -2388,7 +2400,8 @@ function invoiceEditor(v, id, q){
   const quick = commonItems(10);
   const drawItems = () => {
     $('#cats').innerHTML = d.items.map((c, ci) => `<div class="cat-block">
-      <div class="cat-head"><input class="input" data-c="${ci}" data-f="name" value="${esc(c.name)}" placeholder="Category, e.g. PLUMBING" list="catList"><button class="x" data-rmc="${ci}" title="Remove category">✕</button></div>
+      <div class="cat-head"><input class="input" data-c="${ci}" data-f="name" value="${esc(c.name)}" placeholder="Category: tap one below or type your own" list="catList"><button class="x" data-rmc="${ci}" title="Remove category">✕</button></div>
+      <div class="chips scroll" style="margin:0 0 6px">${invoiceCategories().map(k => `<button type="button" class="chipbtn ${lcs(k) === lcs(c.name) ? 'on' : ''}" data-setcat="${ci}" data-v="${esc(k)}">${esc(k)}</button>`).join('')}</div>
       ${c.items.map((it, ii) => `<div class="line-item">
         <input class="full" data-c="${ci}" data-i="${ii}" data-f="item" value="${esc(it.item)}" placeholder="Item (start typing for suggestions)" list="itemList" autocomplete="off">
         <input class="full" data-c="${ci}" data-i="${ii}" data-f="desc" value="${esc(it.desc)}" placeholder="Description" list="descList" autocomplete="off">
@@ -2427,6 +2440,8 @@ function invoiceEditor(v, id, q){
   });
   $('#cats').addEventListener('click', e => {
     const t = e.target;
+    const sc = t.closest('[data-setcat]');
+    if(sc){ d.items[+sc.dataset.setcat].name = sc.dataset.v; drawItems(); preview(); return; }
     const up = t.closest('[data-useprice]');
     if(up){ const [c, i] = up.closest('[data-sg]').dataset.sg.split('-').map(Number); d.items[c].items[i].price = Number(up.dataset.useprice); drawItems(); preview(); return; }
     const qa = t.closest('[data-qadd]');
@@ -2446,10 +2461,15 @@ function invoiceEditor(v, id, q){
   $('#addCat').onclick = () => { d.items.push({ name:'', items:[{ item:'', desc:'', qty:1, price:0 }] }); drawItems(); preview(); };
   $$('.ed-form input:not([data-c]), .ed-form textarea').forEach(el => el.addEventListener('input', preview));
   $('#iVatOn').addEventListener('change', preview);
-  const fillLocs = () => { $('#locList').innerHTML = branchesOf(val('iClient')).map(l => `<option value="${esc(l)}">`).join(''); };
+  const fillLocs = () => {
+    const br = branchesOf(val('iClient'));
+    $('#locList').innerHTML = br.map(l => `<option value="${esc(l)}">`).join('');
+    $('#locChips').innerHTML = br.slice(0, 8).map(l => `<button type="button" class="chipbtn ${lcs(l) === lcs(val('iLoc')) ? 'on' : ''}" data-v="${esc(l)}">${esc(l)}</button>`).join('');
+  };
+  $('#locChips').onclick = e => { const b = e.target.closest('.chipbtn'); if(!b) return; $('#iLoc').value = b.dataset.v; fillClient(); };
   const fillClient = () => {
     const c = clientEntry(val('iClient'), val('iLoc'));
-    if(c){ if(!val('iAddr') && c.address) $('#iAddr').value = c.address; if(!val('iVat') && c.vatReg) $('#iVat').value = c.vatReg; }
+    if(c && !val('iVat') && c.vatReg) $('#iVat').value = c.vatReg;
     fillLocs(); preview();
     $$('[data-sg]').forEach(sg => { const [ci, ii] = sg.dataset.sg.split('-').map(Number); const it = d.items[ci] && d.items[ci].items[ii]; if(it) sg.innerHTML = priceHint(it, val('iClient')); });
   };

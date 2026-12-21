@@ -239,6 +239,13 @@ details.more .morebody{padding-bottom:4px}
 .whobox{display:flex;flex-wrap:wrap;gap:0 18px}
 .field .whobox label.check{display:flex;text-transform:none;letter-spacing:0;font-size:15px;color:var(--text);margin:0}
 .agtoday{display:flex;justify-content:space-between;align-items:center;gap:10px;text-decoration:none;color:inherit;margin-bottom:12px}
+/* ---------- invoices by client, suggestions ---------- */
+.clientgrp{background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-bottom:10px}
+.cg-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#fcfbf8;border-bottom:1px solid var(--line-2)}
+.cg-head b{font-size:15.5px}
+.sugg{font-size:12.5px;color:var(--muted)}
+.sugg:empty{display:none}
+.linkbtn{border:0;background:none;color:var(--blue);font-weight:700;font-size:12.5px;padding:2px 0;cursor:pointer;text-decoration:underline}
 /* ---------- team ranking ---------- */
 .rank{display:grid;gap:4px}
 .rankrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line-2);text-decoration:none;color:inherit}
@@ -429,11 +436,12 @@ var CORE_VERSION = 1;
 var TABLES = {
   Users: ['id','name','pinHash','salt','role','perms','active','createdAt'],
   Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt'],
-  Invoices: ['id','type','number','date','client','address','vatReg','orderNo','preparedBy','items','discount','vatOn','vatRate','subtotal','vat','total','notes','jobId','quoteRef','status','createdBy','createdByName','createdAt','updatedAt'],
+  Invoices: ['id','type','number','date','client','address','vatReg','orderNo','preparedBy','items','discount','vatOn','vatRate','subtotal','vat','total','notes','jobId','quoteRef','status','createdBy','createdByName','createdAt','updatedAt','location'],
   Payments: ['id','date','invoiceNo','client','amount','method','reference','notes','createdBy','createdByName','createdAt','updatedAt'],
   Expenses: ['id','date','category','description','supplier','amount','method','jobRef','receiptUrl','createdBy','createdByName','createdAt','updatedAt'],
   Certificates: ['id','number','issueDate','client','title','subtitle','engaged','serviceDate','regs','desc','validFrom','validTo','technician','techRole','createdBy','createdByName','createdAt','updatedAt'],
-  Settings: ['key','value']
+  Settings: ['key','value'],
+  EmailLog: ['id','at','kind','docId','docNumber','client','location','to','cc','subject','attachments','sentBy','sentByName']
 };
 
 // Things a staff member can be allowed to do. The boss can do everything.
@@ -467,7 +475,11 @@ var DEFAULT_SETTINGS = {
   certRegs: 'Public Health Regulations, 1983, Section 88, Part VI, Fire Service Act, 1994 and Waste Management Act, Act 15 of 1998, Chapter 65:06, Part IV, Section 9',
   certDesc: 'which all stipulate that kitchen hoods, filters, extraction ducts and fan motors, should be serviced, cleaned and maintained to curb food poisoning, fatty grease build up fire ignition.',
   certValidMonths: '4',
-  footerLine: 'Competency & Guaranteed Electrical Solutions'
+  footerLine: 'Competency & Guaranteed Electrical Solutions',
+  emailSubject: 'BMES {job} {doc}',
+  emailBody: '{greeting} good team {client} {location}, please find attached {doc}{extras} below.\n\nKind regards,\n{sender}',
+  emailReplyTo: '',
+  emailCc: ''
 };
 
 // ---------- small helpers ----------
@@ -639,16 +651,20 @@ function bootstrap(me, S){
   };
   // client names for quick filling in forms
   var clients = {};
-  function addClient(name, address, vatReg){
-    var key = lc(name); if(!key) return;
-    var c = clients[key] || (clients[key] = { name: str(name), address:'', vatReg:'' });
-    if(address) c.address = str(address); if(vatReg) c.vatReg = str(vatReg);
+  function addClient(name, location, address, vatReg, emails){
+    var key = lc(name) + '|' + lc(location); if(!lc(name)) return;
+    var c = clients[key] || (clients[key] = { name: str(name), location: str(location), address:'', vatReg:'', emails:'' });
+    if(address) c.address = str(address); if(vatReg) c.vatReg = str(vatReg); if(emails) c.emails = str(emails);
   }
-  S.read('Jobs').forEach(function(j){ addClient(j.client); });
-  S.read('Certificates').forEach(function(c){ addClient(c.client); });
-  allInvoices.forEach(function(i){ addClient(i.client, i.address, i.vatReg); });
+  S.read('Jobs').forEach(function(j){ addClient(j.client, j.location); });
+  S.read('Certificates').forEach(function(c){ addClient(c.client, ''); });
+  allInvoices.slice().sort(function(a, b){ return str(a.date).localeCompare(str(b.date)); }).forEach(function(i){ addClient(i.client, i.location, i.address, i.vatReg); });
+  var log = S.read('EmailLog').sort(function(a, b){ return str(a.at).localeCompare(str(b.at)); });
+  log.forEach(function(e){ if(e.client) addClient(e.client, e.location, '', '', e.to); });
   var out = { me: me, settings: settings, data: data, clients: Object.keys(clients).sort().map(function(k){ return clients[k]; }), version: CORE_VERSION };
   if(me.role === 'boss') out.users = S.read('Users').map(publicUser);
+  out.emailLog = plain(me.role === 'boss' ? log : log.filter(function(e){ return e.sentBy === me.id; })).slice(-300);
+  if(can(me, 'invoices')) out.priceBook = priceBook(allInvoices);
   return out;
 }
 
@@ -730,7 +746,7 @@ function saveInvoice(req, me, S){
     var number = ex ? ex.number : (type === 'Invoice' ? String(nextNumber(S, 'nextInvoiceNo', 'Invoice', /^INV-?/i)) : 'Q-' + nextNumber(S, 'nextQuoteNo', 'Quote', /^Q-?/i));
     var rec = {
       type: type, number: number, date: needDate(d.date, 'Date'), client: need(d.client, 'Client name'),
-      address: str(d.address, 300), vatReg: str(d.vatReg, 60), orderNo: str(d.orderNo, 60), preparedBy: str(d.preparedBy, 80),
+      location: str(d.location, 120), address: str(d.address, 300), vatReg: str(d.vatReg, 60), orderNo: str(d.orderNo, 60), preparedBy: str(d.preparedBy, 80),
       items: JSON.stringify(items), discount: Math.min(Math.max(num(d.discount),0),100), vatOn: vatOn ? 'yes' : 'no', vatRate: num(d.vatRate),
       subtotal: t.subtotal, vat: t.vat, total: t.total, notes: str(d.notes, 1500),
       jobId: ex ? ex.jobId : str(d.jobId, 60), quoteRef: ex ? ex.quoteRef : str(d.quoteRef, 30),
@@ -895,9 +911,61 @@ function saveSettings(req, me, S){
   return true;
 }
 
+// ---------- prices used before, for suggestions ----------
+function priceBook(invoices){
+  var map = {};
+  invoices.forEach(function(inv){
+    var items; try { items = JSON.parse(inv.items || '[]'); } catch(e){ items = []; }
+    items.forEach(function(c){ (c.items || []).forEach(function(it){
+      var name = str(it.item, 120); if(!name) return;
+      var k = lc(name) + '|' + lc(it.desc) + '|' + lc(inv.client);
+      var d = str(inv.date), e = map[k];
+      if(!e) e = map[k] = { item: name, desc: str(it.desc, 400), cat: str(c.name, 80), price: num(it.price), date: d, client: str(inv.client), n: 0 };
+      e.n++;
+      if(d >= e.date){ e.price = num(it.price); e.date = d; if(c.name) e.cat = str(c.name, 80); }
+    }); });
+  });
+  return Object.keys(map).map(function(k){ return map[k]; }).sort(function(a, b){ return b.date.localeCompare(a.date); }).slice(0, 600);
+}
+
+// ---------- email ----------
+var EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+function emailList(s){ return str(s, 2000).split(/[,;\s]+/).filter(Boolean); }
+function sendEmail(req, me, S){
+  var kind = str(req.kind), table = null, doc = null;
+  if(kind === 'invoice'){ table = 'Invoices'; mustCan(me, 'invoices'); }
+  else if(kind === 'certificate'){ table = 'Certificates'; mustCan(me, 'certificates'); }
+  else if(kind === 'statement'){ mustBoss(me); }
+  else throw UserError('That cannot be emailed.');
+  if(table){
+    doc = findById(S, table, req.id);
+    if(!doc) throw UserError('That document no longer exists. Refresh and try again.');
+    if(me.role !== 'boss' && doc.createdBy !== me.id) throw UserError('You can only email documents you made.');
+  }
+  var to = emailList(req.to), cc = emailList(req.cc);
+  if(!to.length) throw UserError('Add at least one email address.');
+  to.concat(cc).forEach(function(e){ if(!EMAIL_RE.test(e)) throw UserError('"' + e + '" does not look like an email address.'); });
+  if(to.length + cc.length > 15) throw UserError('That is too many addresses. 15 at most.');
+  var subject = need(req.subject, 'Subject').slice(0, 250), body = need(req.body, 'Message').slice(0, 20000);
+  var atts = (Array.isArray(req.attachments) ? req.attachments : []).slice(0, 8).map(function(a){
+    return { name: (str(a.name, 120).replace(/[\\\/:*?"<>|]+/g, '-') || 'attachment'), mime: str(a.mime, 80) || 'application/octet-stream', data: String(a.data || '') };
+  }).filter(function(a){ return a.data; });
+  var bytes = atts.reduce(function(t, a){ return t + a.data.length * 0.75; }, 0);
+  if(bytes > 20 * 1024 * 1024) throw UserError('The attachments are too big. Keep them under 20 MB in total.');
+  var s = readSettings(S), replyTo = str(s.emailReplyTo, 120);
+  var left = S.sendMail({ to: to.join(','), cc: cc.join(','), subject: subject, body: body, name: (me.name + ' - BMES').slice(0, 80),
+    replyTo: EMAIL_RE.test(replyTo) ? replyTo : '', attachments: atts, count: to.length + cc.length });
+  var rec = { id: S.uuid(), at: S.now(), kind: kind, docId: doc ? doc.id : '', docNumber: doc ? str(doc.number) : str(req.docNumber, 40),
+    client: doc ? doc.client : str(req.client, 200), location: doc ? str(doc.location) : str(req.location, 120),
+    to: to.join(', '), cc: cc.join(', '), subject: subject, attachments: atts.map(function(a){ return a.name; }).join(', '), sentBy: me.id, sentByName: me.name };
+  S.insert('EmailLog', rec);
+  rec.quotaLeft = left;
+  return rec;
+}
+
 // ---------- the single entry point ----------
 var WRITE_ACTIONS = { saveJob:saveJob, saveInvoice:saveInvoice, savePayment:savePayment, saveExpense:saveExpense,
-  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, deleteUser:deleteUser, changePin:changePin, saveSettings:saveSettings };
+  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, deleteUser:deleteUser, changePin:changePin, saveSettings:saveSettings, sendEmail:sendEmail };
 
 function handle(req, S){
   try {
@@ -945,7 +1013,8 @@ function createMemStore(db, persist){
     cachePut: function(k, v, s){ db.cache[k] = { v:v, exp: Date.now() + s*1000 }; persist && persist(db); },
     uuid: function(){ return 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); },
     now: function(){ return new Date().toISOString(); },
-    saveFile: function(name, mime, b64){ return 'data:' + mime + ';base64,' + b64; }
+    saveFile: function(name, mime, b64){ return 'data:' + mime + ';base64,' + b64; },
+    sendMail: function(m){ db.sent = db.sent || []; db.sent.push({ to: m.to, cc: m.cc, subject: m.subject, body: m.body, name: m.name, replyTo: m.replyTo, files: m.attachments.map(function(a){ return a.name + ' (' + Math.round(a.data.length * 0.75 / 1024) + ' KB)'; }) }); persist && persist(db); return 100 - db.sent.length; }
   };
   return S;
 }
@@ -991,7 +1060,7 @@ function demoStore(){
   if(demoS) return demoS;
   let db = null;
   try { db = JSON.parse(store.get('bmes_demo_db') || 'null'); } catch(e){}
-  if(!db || db.v !== 3){ db = seedDemo(); }
+  if(!db || db.v !== 4){ db = seedDemo(); }
   demoS = Core.createMemStore(db, d => { try { store.set('bmes_demo_db', JSON.stringify(d)); } catch(e){} });
   store.set('bmes_demo_db', JSON.stringify(db));
   return demoS;
@@ -1174,7 +1243,7 @@ function fSelect(id, label, options, value, o){
 }
 const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 function clientDatalist(){
-  return `<datalist id="clientList">${(state.clients||[]).map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
+  return `<datalist id="clientList">${clientNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
 }
 function head(title, backHash, right){
   return `<div class="pagehead">${backHash ? `<button class="back" onclick="history.length > 1 ? history.back() : go('${backHash}')">${icon('back','style="width:18px;height:18px"')} Back</button><div style="flex-basis:100%;height:0"></div>` : ''}<h1>${esc(title)}</h1><div class="sp"></div>${right||''}</div>`;
@@ -1443,7 +1512,7 @@ function invoiceDocHTML(d, s){
     <div class="inv-company-meta">${esc(s.address)}<br>Cell: ${esc(s.phone)}<br>E-mail: ${esc(s.email)}</div>
     <hr class="inv-divider">
     <div class="inv-top">
-      <div><div class="to-label">Name / Address</div><div class="to-lines">${esc(d.client) || '—'}${d.address ? '<br>' + esc(d.address) : ''}</div></div>
+      <div><div class="to-label">Name / Address</div><div class="to-lines">${esc(d.client) || '—'}${d.location ? '<br>' + esc(d.location) : ''}${d.address ? '<br>' + esc(d.address) : ''}</div></div>
       <div class="doc-meta">
         <div class="doc-title">${esc(type)}</div>
         <div>Date: ${d.date ? esc(d.date.replace(/-/g,'/')) : '—'}</div>
@@ -1560,7 +1629,7 @@ async function exportPDF(html, opts){
     await waitImages(stage);
     const h = node.getBoundingClientRect().height;
     const MAX = 16000000; // iPhone canvas size limit
-    let scale = opts.fitOnePage ? 2.5 : 3; while(scale > 1 && (opts.width*scale) * (h*scale) > MAX) scale -= 0.25;
+    let scale = opts.returnBase64 ? 2 : opts.fitOnePage ? 2.5 : 3; while(scale > 1 && (opts.width*scale) * (h*scale) > MAX) scale -= 0.25;
     const top = node.getBoundingClientRect().top;
     let breaks = [0];
     if(opts.breaks) $$(opts.breaks, node).forEach(el => breaks.push(el.getBoundingClientRect().bottom - top));
@@ -1574,8 +1643,7 @@ async function exportPDF(html, opts){
       const ratio = canvas.width / canvas.height;
       let w = pw, hh = w / ratio; if(hh > ph){ hh = ph; w = hh * ratio; }
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.93), 'JPEG', (pw - w)/2, (ph - hh)/2, w, hh);
-      pdf.save(opts.filename);
-      return true;
+      return finishPDF(pdf, opts);
     }
     const pdf = new jsPDF({ orientation:'portrait', unit:'pt', format:'a4' });
     const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
@@ -1599,11 +1667,15 @@ async function exportPDF(html, opts){
         first = false; start = end;
       }
     }
-    pdf.save(opts.filename);
-    return true;
+    return finishPDF(pdf, opts);
   } catch(e){
     console.error(e); toast('Could not make the PDF. Try again, or use Print.', true); return false;
   } finally { stage.innerHTML = ''; }
+}
+function finishPDF(pdf, opts){
+  if(opts.returnBase64) return pdf.output('datauristring').split(',')[1];
+  pdf.save(opts.filename);
+  return true;
 }
 function printDoc(html, landscape){
   const w = window.open('', '_blank');
@@ -1699,6 +1771,158 @@ function certificatesKpis(due){
     { l:'Expired', v: L.filter(s => s.left < 0).length, d: 'Not renewed yet', bad: L.some(s => s.left < 0) },
     { l:'Issued this month', v: issued, d: plural(C.length, 'certificate') + ' in total' }
   ]);
+}
+
+// ===================== EMAIL, BRANCHES AND PRICE SUGGESTIONS =====================
+const lcs = s => String(s == null ? '' : s).trim().toLowerCase();
+
+// ---------- file names and PDF settings for each document ----------
+function invoiceFileName(inv){
+  return ['BMES', inv.type, inv.number, inv.client, inv.location, (inv.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf';
+}
+const INVOICE_BREAKS = 'tbody tr, thead tr, .inv-totals tr, .inv-notes, .inv-prepared, .inv-bottom-row, .inv-top, .inv-vatreg, .inv-company-meta';
+function invoicePdf(inv){ return { width:800, filename: invoiceFileName(inv), breaks: INVOICE_BREAKS }; }
+function certPdf(c){ return { width:1000, fitOnePage:true, orientation:'landscape', filename:`BMES_Certificate_${safeName(c.number)}_${safeName(c.client)}.pdf` }; }
+function statementPdf(o){ return { width:800, filename:`BMES_Statement_${safeName(o.client)}_${(o.stDate||todayISO()).replace(/-/g,'')}.pdf`, breaks:'tr, .totals, h3, .bank, .foot, .head, .title, .to' }; }
+
+// ---------- clients and branches ----------
+function clientNames(){ const seen = new Set(), out = []; (state.clients||[]).forEach(c => { const k = lcs(c.name); if(k && !seen.has(k)){ seen.add(k); out.push(c.name); } }); return out.sort((a, b) => a.localeCompare(b)); }
+function branchesOf(client){ const k = lcs(client); return (state.clients||[]).filter(c => lcs(c.name) === k && c.location).map(c => c.location); }
+function clientEntry(client, location){
+  const k = lcs(client), l = lcs(location), all = (state.clients||[]).filter(c => lcs(c.name) === k);
+  return all.find(c => lcs(c.location) === l) || (l ? null : all.find(c => c.address || c.emails)) || all[0] || null;
+}
+function clientEmails(client, location){
+  const k = lcs(client), l = lcs(location), all = (state.clients||[]).filter(c => lcs(c.name) === k && c.emails);
+  const exact = all.find(c => lcs(c.location) === l);
+  return exact ? exact.emails : (all[0] ? all[0].emails : '');
+}
+
+// ---------- price book ----------
+function bookFor(item, desc, client){
+  const k = lcs(item); if(!k) return null;
+  let c = (state.priceBook || []).filter(e => lcs(e.item) === k);
+  if(!c.length) return null;
+  const dk = lcs(desc), sameDesc = dk ? c.filter(e => lcs(e.desc) === dk) : [];
+  if(sameDesc.length) c = sameDesc;
+  const sameClient = c.filter(e => lcs(e.client) === lcs(client));
+  return (sameClient.length ? sameClient : c).slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+function commonItems(limit){
+  const agg = {};
+  (state.priceBook || []).forEach(e => {
+    const k = lcs(e.item), a = agg[k] || (agg[k] = { item: e.item, n: 0, last: e });
+    a.n += e.n; if(e.date > a.last.date) a.last = e;
+  });
+  return Object.values(agg).sort((a, b) => b.n - a.n || b.last.date.localeCompare(a.last.date)).slice(0, limit || 10);
+}
+function itemDatalists(){
+  const items = [...new Set((state.priceBook || []).map(e => e.item))].sort((a, b) => a.localeCompare(b));
+  const descs = [...new Set((state.priceBook || []).map(e => e.desc).filter(Boolean))].slice(0, 300);
+  const cats = [...new Set((state.priceBook || []).map(e => (e.cat||'').toUpperCase()).filter(Boolean).concat(lines(state.settings.serviceTypes).map(x => x.toUpperCase())))];
+  const dl = (id, arr) => `<datalist id="${id}">${arr.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+  return dl('itemList', items) + dl('descList', descs) + dl('catList', cats);
+}
+function priceHint(it, client){
+  const b = bookFor(it.item, it.desc, client);
+  if(!b) return '';
+  const same = Math.abs((Number(it.price)||0) - b.price) < 0.005;
+  return `Usual price ${money(b.price)}, last used ${fmtDate(b.date)}${lcs(b.client) === lcs(client) ? ' for this client' : ' for ' + esc(b.client)}` + (same ? '' : ` <button type="button" class="linkbtn" data-useprice="${b.price}">Use ${money(b.price)}</button>`);
+}
+
+// ---------- email ----------
+function emailGreeting(){ const h = new Date().getHours(); return h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'; }
+function fillTemplate(tpl, v){
+  return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m)
+    .split('\n').map(l => l.replace(/[ \t]{2,}/g, ' ').replace(/\s+,/g, ',').replace(/\s+\./g, '.').trim()).join('\n').trim();
+}
+function emailDoc(kind, id){
+  // works out what is being emailed: the PDF, names and default wording
+  if(kind === 'invoice'){
+    const inv = state.data.Invoices.find(x => x.id === id); if(!inv) return null;
+    const first = (inv.items||[]).map(c => (c.items||[])[0]).find(Boolean);
+    return { kind, id, title: inv.type + ' ' + inv.number, doc: inv.type.toLowerCase(), number: inv.number, client: inv.client, location: inv.location || '',
+      job: first ? lcs(first.item) : '', html: invoiceDocHTML(inv, state.settings), pdf: invoicePdf(inv), back: '#/invoices/' + inv.id };
+  }
+  if(kind === 'certificate'){
+    const c = state.data.Certificates.find(x => x.id === id); if(!c) return null;
+    return { kind, id, title: 'Certificate ' + c.number, doc: 'certificate', number: c.number, client: c.client, location: '',
+      job: lcs(c.subtitle).replace(/\s*certification$/, ''), html: certDocHTML(c, state.settings), pdf: certPdf(c), back: '#/certificates/' + c.id };
+  }
+  if(kind === 'statement'){
+    const o = UI.stmt; if(!o || !o.client) return null;
+    return { kind, id:'', title: 'Statement for ' + o.client, doc: 'statement', number: '', client: o.client, location: '', job: '',
+      html: o.html, pdf: statementPdf(o), back: '#/statements' };
+  }
+  return null;
+}
+function readFileB64(file){
+  return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = () => reject(new Error('Could not read ' + file.name)); r.readAsDataURL(file); });
+}
+
+route('email', (v, p, q) => {
+  const D = emailDoc(q.kind, q.id);
+  if(!D) return v.innerHTML = head('Email', '#/home') + '<div class="notice bad">Nothing to email. Go back and open the document first.</div>';
+  const s = state.settings;
+  const sent = (state.emailLog || []).filter(e => (D.id && e.docId === D.id) || (!D.id && e.kind === D.kind && lcs(e.client) === lcs(D.client))).sort((a, b) => b.at.localeCompare(a.at));
+  const extras = [];
+  let bodyEdited = false;
+  const vars = () => ({ greeting: emailGreeting(), client: D.client, location: D.location, doc: D.doc, number: D.number, job: D.job, sender: state.me.name,
+    extras: extras.length ? ' and ' + (extras.length === 1 ? 'job card' : 'job cards') + ' attached' : '' });
+  const subject = fillTemplate(s.emailSubject || 'BMES {job} {doc}', vars()) || ('BMES ' + D.doc);
+  v.innerHTML = head('Email ' + D.title, D.back) + `
+    <div class="card">
+      ${fInput('mTo', 'To', clientEmails(D.client, D.location), { type:'email', attrs:'multiple autocomplete="email" inputmode="email"', ph:'client@example.com', hint:'Several addresses? Separate them with commas. The app remembers them for ' + esc(D.client) + (D.location ? ' ' + esc(D.location) : '') + '.' })}
+      ${fInput('mCc', 'CC (optional)', s.emailCc || '', { type:'email', attrs:'multiple inputmode="email"' })}
+      ${fInput('mSubject', 'Subject', subject)}
+      ${fArea('mBody', 'Message', fillTemplate(s.emailBody, vars()), { rows:7 })}
+      <div class="section">Attachments</div>
+      <label class="check"><input type="checkbox" id="mPdf" checked> ${esc(D.pdf.filename)}</label>
+      <div id="mExtras"></div>
+      <div class="field"><label for="mFiles">Add a job card or photos (optional)</label><input type="file" id="mFiles" accept="image/*,application/pdf" multiple></div>
+      <div class="btnrow mt"><button class="btn orange" id="mSend">Send email</button></div>
+      <p class="small muted mt">Sent from the BMES Gmail account${s.emailReplyTo ? ', with replies going to ' + esc(s.emailReplyTo) : ''}. A copy is kept in its Sent folder.</p>
+    </div>
+    ${sent.length ? `<div class="card"><h2>Already emailed</h2>${sent.slice(0, 10).map(e => `<div class="item" style="padding:8px 0"><div class="main"><div class="t">${esc(e.to)}</div><div class="s">${esc(e.subject)}${e.attachments ? ' · ' + esc(e.attachments) : ''}</div></div><div class="r small muted">${esc(fmtDate(e.at.slice(0,10)))}<br>${esc(e.sentByName)}</div></div>`).join('')}</div>` : ''}`;
+  $('#mBody').addEventListener('input', () => { bodyEdited = true; });
+  const drawExtras = () => {
+    $('#mExtras').innerHTML = extras.map((f, i) => `<div class="check" style="justify-content:space-between"><span>${esc(f.name)} <span class="small muted">${Math.max(1, Math.round(f.data.length * 0.75 / 1024))} KB</span></span><button class="x" data-rmx="${i}">✕</button></div>`).join('');
+    if(!bodyEdited) $('#mBody').value = fillTemplate(s.emailBody, vars());
+  };
+  $('#mExtras').onclick = e => { const b = e.target.closest('[data-rmx]'); if(b){ extras.splice(+b.dataset.rmx, 1); drawExtras(); } };
+  $('#mFiles').onchange = async e => {
+    for(const f of Array.from(e.target.files || [])){
+      try {
+        if(/^image\//.test(f.type)){ const d = await compressImage(f, 1600); extras.push({ name: f.name.replace(/\.\w+$/, '') + '.jpg', mime:'image/jpeg', data: d.split(',')[1] }); }
+        else if(f.type === 'application/pdf'){ if(f.size > 8 * 1024 * 1024) { toast(f.name + ' is too big (8 MB at most).', true); continue; } extras.push({ name: f.name, mime: f.type, data: await readFileB64(f) }); }
+        else toast(f.name + ' is not a photo or PDF.', true);
+      } catch(err){ toast(err.message, true); }
+    }
+    e.target.value = ''; drawExtras();
+  };
+  $('#mSend').onclick = e => busy(e.currentTarget, 'Preparing…', async () => {
+    const to = val('mTo');
+    if(!to) return toast('Add the email address to send to.', true);
+    if(!online){ return toast("You're offline. Emails need a connection.", true); }
+    const attachments = [];
+    if($('#mPdf').checked){
+      e.currentTarget && (e.currentTarget.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span> Making PDF…');
+      const b64 = await exportPDF(D.html, Object.assign({}, D.pdf, { returnBase64: true }));
+      if(!b64) return;
+      attachments.push({ name: D.pdf.filename, mime:'application/pdf', data: b64 });
+    }
+    extras.forEach(x => attachments.push(x));
+    const res = await call('sendEmail', { kind: D.kind, id: D.id, client: D.client, location: D.location, docNumber: D.number,
+      to, cc: val('mCc'), subject: val('mSubject'), body: $('#mBody').value, attachments });
+    if(!res.ok) return toast(res.message, true);
+    toast('Email sent to ' + res.record.to + '.');
+    if(res.record.quotaLeft != null && res.record.quotaLeft < 15) setTimeout(() => toast('Only ' + res.record.quotaLeft + ' emails left today on the BMES account.', true), 2600);
+    go(D.back);
+  });
+});
+function emailedLine(docId){
+  const e = (state.emailLog || []).filter(x => x.docId === docId).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return e ? `<p class="small muted mt">Emailed to ${esc(e.to)} on ${esc(fmtDate(e.at.slice(0,10)))} by ${esc(e.sentByName)}.</p>` : '';
 }
 
 // ===================== DAILY AGENDA =====================
@@ -2017,26 +2241,48 @@ route('invoices', (v, p, q) => {
   if(p[0]) return invoiceView(v, p[0]);
   const seg = UI.seg.inv || 'Invoice';
   const fil = UI.seg.invStatus || 'all';
+  const cf = UI.invFilter || null; // a chosen company and branch
   const draw = () => {
     const query = UI.q.inv || '';
-    let rows = state.data.Invoices.filter(i => i.type === seg && matches(i, query, ['client','number','notes','preparedBy']));
+    if(seg === 'Clients') return drawClients(query);
+    let rows = state.data.Invoices.filter(i => i.type === seg && matches(i, query, ['client','location','number','notes','preparedBy']));
+    if(cf) rows = rows.filter(i => lcs(i.client) === lcs(cf.client) && (cf.location == null || lcs(i.location) === lcs(cf.location)));
     if(seg === 'Invoice' && fil !== 'all') rows = rows.filter(i => fil === 'unpaid' ? i.status !== 'Paid' : i.status === 'Paid');
     rows.sort((a, b) => (b.date||'').localeCompare(a.date||'') || (parseInt(String(b.number).replace(/\D/g,''))||0) - (parseInt(String(a.number).replace(/\D/g,''))||0));
     const owed = rows.reduce((a, i) => a + (i.type === 'Invoice' ? Math.max(i.balance, 0) : 0), 0);
     $('#invList').innerHTML = rows.length ? rows.slice(0, 300).map(i => `
-      <a class="item" href="#/invoices/${i.id}"><div class="main"><div class="t">${esc(i.client)}</div><div class="s">${esc(i.type)} ${esc(i.number)} · ${esc(fmtDate(i.date))}</div></div>
+      <a class="item" href="#/invoices/${i.id}"><div class="main"><div class="t">${esc(i.client)}${i.location ? ' <span class="muted" style="font-weight:600">· ' + esc(i.location) + '</span>' : ''}</div><div class="s">${esc(i.type)} ${esc(i.number)} · ${esc(fmtDate(i.date))}</div></div>
       <div class="r"><div class="amt">${money(i.total)}</div><div style="margin-top:4px">${statusChip(i)}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} ${seg === 'Invoice' ? 'invoices' : 'quotes'}</span>${seg === 'Invoice' ? `<span>Still owed: <b>${money(owed)}</b></span>` : ''}</div>`
       : `<div class="empty"><b>No ${seg === 'Invoice' ? 'invoices' : 'quotes'} here</b></div>`;
   };
-  v.innerHTML = head('Invoices and quotes', null, `<a class="btn orange fab" href="#/invoices/new?type=${seg}">${icon('plus','style="width:18px;height:18px"')} New ${seg === 'Invoice' ? 'invoice' : 'quote'}</a>`) + `
+  // invoices grouped by company, then branch
+  const drawClients = query => {
+    const groups = {};
+    state.data.Invoices.filter(i => i.type === 'Invoice').forEach(i => {
+      const g = groups[lcs(i.client)] || (groups[lcs(i.client)] = { name: i.client, total: 0, owed: 0, n: 0, last: '', br: {} });
+      const bk = lcs(i.location), b = g.br[bk] || (g.br[bk] = { location: i.location || '', total: 0, owed: 0, n: 0, last: '' });
+      [g, b].forEach(x => { x.total += i.total; x.owed += Math.max(i.balance, 0); x.n++; if(i.date > x.last) x.last = i.date; });
+    });
+    const list = Object.values(groups).filter(g => !query || lcs(g.name).includes(lcs(query)) || Object.values(g.br).some(b => lcs(b.location).includes(lcs(query))))
+      .sort((a, b) => b.last.localeCompare(a.last));
+    $('#invList').innerHTML = list.length ? list.map(g => `
+      <div class="clientgrp"><div class="cg-head"><b>${esc(g.name)}</b><span class="small muted">${g.n} invoice${g.n === 1 ? '' : 's'} · ${money(g.total)}${g.owed > 0.005 ? ` · <span style="color:var(--bad)">owes ${money(g.owed)}</span>` : ''}</span></div>
+      ${Object.values(g.br).sort((a, b) => b.last.localeCompare(a.last)).map(b => `<a class="item cg-row" href="javascript:void 0" data-cl="${esc(g.name)}" data-loc="${esc(b.location)}"><div class="main"><div class="t">${esc(b.location || 'No branch given')}</div><div class="s">${b.n} invoice${b.n === 1 ? '' : 's'} · last ${esc(fmtDate(b.last))}</div></div><div class="r"><div class="amt">${money(b.total)}</div>${b.owed > 0.005 ? `<span class="chip bad">Owes ${money(b.owed)}</span>` : '<span class="chip good">Paid up</span>'}</div></a>`).join('')}</div>`).join('')
+      : '<div class="empty"><b>No clients yet</b></div>';
+    $$('#invList [data-cl]').forEach(a => a.onclick = e => { e.preventDefault(); UI.invFilter = { client: a.dataset.cl, location: a.dataset.loc }; UI.seg.inv = 'Invoice'; render(); });
+  };
+  const newType = seg === 'Quote' ? 'Quote' : 'Invoice';
+  v.innerHTML = head('Invoices and quotes', null, `<a class="btn orange fab" href="#/invoices/new?type=${newType}">${icon('plus','style="width:18px;height:18px"')} New ${newType.toLowerCase()}</a>`) + `
     ${invoicesKpis()}
-    <div class="toolbar"><div class="seg" id="iseg">${['Invoice','Quote'].map(k => `<button data-k="${k}" class="${seg === k ? 'on' : ''}">${k}s</button>`).join('')}</div>
+    <div class="toolbar"><div class="seg" id="iseg">${[['Invoice','Invoices'],['Quote','Quotes'],['Clients','By client']].map(([k,l]) => `<button data-k="${k}" class="${seg === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${seg === 'Invoice' ? `<div class="seg" id="fseg">${[['all','All'],['unpaid','Not paid'],['paid','Paid']].map(([k,l]) => `<button data-k="${k}" class="${fil === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-    ${searchBox('iq', 'Search client or number', UI.q.inv)}</div>
-    <div class="list" id="invList"></div>`;
-  $$('#iseg button').forEach(b => b.onclick = () => { UI.seg.inv = b.dataset.k; render(); });
+    ${searchBox('iq', seg === 'Clients' ? 'Search company or branch' : 'Search client, branch or number', UI.q.inv)}</div>
+    ${cf && seg !== 'Clients' ? `<div class="notice" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Showing <b>${esc(cf.client)}</b>${cf.location ? ' · ' + esc(cf.location) : cf.location === '' ? ' · no branch' : ''}</span><button class="btn sm ghost" id="cfClear">Show all</button></div>` : ''}
+    <div class="${seg === 'Clients' ? '' : 'list'}" id="invList"></div>`;
+  $$('#iseg button').forEach(b => b.onclick = () => { UI.seg.inv = b.dataset.k; if(b.dataset.k === 'Clients') UI.invFilter = null; render(); });
   $$('#fseg button').forEach(b => b.onclick = () => { UI.seg.invStatus = b.dataset.k; render(); });
+  if($('#cfClear')) $('#cfClear').onclick = () => { UI.invFilter = null; render(); };
   $('#iq').oninput = e => { UI.q.inv = e.target.value; draw(); };
   draw();
 });
@@ -2050,10 +2296,11 @@ function invoiceView(v, id){
   v.innerHTML = head(inv.type + ' ' + inv.number, '#/invoices', statusChip(inv)) + `
     <div class="cols2">
       <div class="card">
-        <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd><dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
+        <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd>${inv.location ? `<dt>Branch</dt><dd>${esc(inv.location)}</dd>` : ''}<dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
         ${inv.type === 'Invoice' ? `<dt>Paid</dt><dd>${money(inv.paid)}</dd><dt>Balance</dt><dd>${money(inv.balance)}</dd>` : `<dt>Status</dt><dd>${esc(inv.status)}</dd>`}
         <dt>Made by</dt><dd>${esc(inv.createdByName)}</dd></dl>
-        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button><button class="btn ghost" id="printBtn">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
+        ${emailedLine(inv.id)}
         <div class="btnrow mt">
           ${inv.type === 'Invoice' && inv.status !== 'Paid' && can('payments') ? `<a class="btn ghost" href="#/payments/new?inv=${encodeURIComponent(inv.number)}">Record payment</a>` : ''}
           ${inv.type === 'Quote' && !/^Converted/.test(inv.status) && can('invoices') ? `<a class="btn ghost" href="#/invoices/new?from=${inv.id}">Turn into invoice</a>` : ''}
@@ -2066,7 +2313,7 @@ function invoiceView(v, id){
       <div>${docFrame(html)}</div>
     </div>`;
   requestAnimationFrame(() => fitDocs(v));
-  $('#pdfBtn').onclick = e => busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, { width:800, filename:`BMES_${inv.type}_${safeName(inv.number)}_${inv.date.replace(/-/g,'')}.pdf`, breaks:'tbody tr, thead tr, .inv-totals tr, .inv-notes, .inv-prepared, .inv-bottom-row, .inv-top, .inv-vatreg, .inv-company-meta' }));
+  $('#pdfBtn').onclick = e => busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, invoicePdf(inv)));
   $('#printBtn').onclick = () => printDoc(html);
   if($('#iDel')) $('#iDel').onclick = e => confirmDelete('Invoices', inv.id, inv.type.toLowerCase() + ' ' + inv.number + (pays.length ? ' (its payments stay recorded)' : ''), '#/invoices')(e.currentTarget);
 }
@@ -2078,10 +2325,10 @@ function invoiceEditor(v, id, q){
   let d;
   if(ex) d = JSON.parse(JSON.stringify(ex));
   else {
-    d = { type: q.type === 'Quote' ? 'Quote' : 'Invoice', date: todayISO(), client:'', address:'', vatReg:'', orderNo:'', preparedBy: state.me.name, items:[{ name:'', items:[{ item:'', desc:'', qty:1, price:0 }] }], discount:0, vatOn:true, vatRate:Number(s.vatRate)||14, notes:'' };
+    d = { type: q.type === 'Quote' ? 'Quote' : 'Invoice', date: todayISO(), client:'', location:'', address:'', vatReg:'', orderNo:'', preparedBy: state.me.name, items:[{ name:'', items:[{ item:'', desc:'', qty:1, price:0 }] }], discount:0, vatOn:true, vatRate:Number(s.vatRate)||14, notes:'' };
     const src = q.from || q.copy ? state.data.Invoices.find(x => x.id === (q.from || q.copy)) : null;
     if(src){
-      ['client','address','vatReg','orderNo','items','discount','vatOn','vatRate','notes'].forEach(k => d[k] = JSON.parse(JSON.stringify(src[k])));
+      ['client','location','address','vatReg','orderNo','items','discount','vatOn','vatRate','notes'].forEach(k => d[k] = JSON.parse(JSON.stringify(src[k] == null ? '' : src[k])));
       if(q.from){ d.type = 'Invoice'; d.quoteRef = src.number; }
       else d.type = src.type;
     }
@@ -2089,10 +2336,11 @@ function invoiceEditor(v, id, q){
       const j = state.data.Jobs.find(x => x.id === q.job);
       if(j){
         d.jobId = d.type === 'Invoice' ? j.id : '';
-        d.client = j.client;
-        const c = (state.clients||[]).find(c => c.name.toLowerCase() === j.client.toLowerCase());
+        d.client = j.client; d.location = j.location || '';
+        const c = clientEntry(j.client, d.location);
         if(c){ d.address = c.address; d.vatReg = c.vatReg; }
         d.items = [{ name: (j.service || 'Repairs').toUpperCase(), items:[{ item: j.service || 'Labour', desc: j.description, qty:1, price:0 }] }];
+        d.items[0].items.forEach(it => { const b = bookFor(it.item, '', d.client); if(b && !it.price) it.price = b.price; });
       }
     }
   }
@@ -2107,11 +2355,12 @@ function invoiceEditor(v, id, q){
           <div class="grid g2">${fInput('iDate', 'Date', d.date, { type:'date' })}${fInput('iNo', d.type + ' number', ex ? d.number : 'Given when saved', { attrs:'disabled' })}</div>
           ${fInput('iOrder', 'Order number (optional)', d.orderNo)}
           <div class="section">Client</div>
-          ${fInput('iClient', 'Name', d.client, { list:'clientList' })}
+          ${fInput('iClient', 'Company name', d.client, { list:'clientList', attrs:'autocomplete="off"' })}
+          ${fInput('iLoc', 'Branch / site (optional)', d.location, { list:'locList', ph:'e.g. Airport Junction', attrs:'autocomplete="off"' })}<datalist id="locList"></datalist>
           ${fInput('iAddr', 'Address', d.address)}
           ${fInput('iVat', 'Customer VAT reg (optional)', d.vatReg)}
           ${fInput('iPrep', 'Prepared by', d.preparedBy)}
-          ${clientDatalist()}
+          ${clientDatalist()}${itemDatalists()}
           <div class="section">Line items</div>
           <div id="cats"></div>
           <button class="addcat" id="addCat">+ Add category</button>
@@ -2126,7 +2375,7 @@ function invoiceEditor(v, id, q){
       <div class="ed-preview" id="prev"></div>
     </div>`;
   const read = () => {
-    d.date = val('iDate'); d.orderNo = val('iOrder'); d.client = val('iClient'); d.address = val('iAddr'); d.vatReg = val('iVat'); d.preparedBy = val('iPrep');
+    d.date = val('iDate'); d.orderNo = val('iOrder'); d.client = val('iClient'); d.location = val('iLoc'); d.address = val('iAddr'); d.vatReg = val('iVat'); d.preparedBy = val('iPrep');
     d.discount = Number(val('iDisc')) || 0; d.vatRate = Number(val('iVatRate')) || 0; d.vatOn = $('#iVatOn').checked; d.notes = $('#iNotes').value;
   };
   const preview = () => {
@@ -2136,17 +2385,20 @@ function invoiceEditor(v, id, q){
     $('#prev').innerHTML = docFrame(invoiceDocHTML(d, s));
     fitDocs($('#prev'));
   };
+  const quick = commonItems(10);
   const drawItems = () => {
     $('#cats').innerHTML = d.items.map((c, ci) => `<div class="cat-block">
-      <div class="cat-head"><input class="input" data-c="${ci}" data-f="name" value="${esc(c.name)}" placeholder="Category, e.g. PLUMBING"><button class="x" data-rmc="${ci}" title="Remove category">✕</button></div>
+      <div class="cat-head"><input class="input" data-c="${ci}" data-f="name" value="${esc(c.name)}" placeholder="Category, e.g. PLUMBING" list="catList"><button class="x" data-rmc="${ci}" title="Remove category">✕</button></div>
       ${c.items.map((it, ii) => `<div class="line-item">
-        <input class="full" data-c="${ci}" data-i="${ii}" data-f="item" value="${esc(it.item)}" placeholder="Item">
-        <input class="full" data-c="${ci}" data-i="${ii}" data-f="desc" value="${esc(it.desc)}" placeholder="Description">
+        <input class="full" data-c="${ci}" data-i="${ii}" data-f="item" value="${esc(it.item)}" placeholder="Item (start typing for suggestions)" list="itemList" autocomplete="off">
+        <input class="full" data-c="${ci}" data-i="${ii}" data-f="desc" value="${esc(it.desc)}" placeholder="Description" list="descList" autocomplete="off">
         <input type="number" inputmode="decimal" step="any" data-c="${ci}" data-i="${ii}" data-f="qty" value="${it.qty}" placeholder="Qty">
         <input type="number" inputmode="decimal" step="any" data-c="${ci}" data-i="${ii}" data-f="price" value="${it.price}" placeholder="Unit price">
+        <div class="full sugg" data-sg="${ci}-${ii}">${priceHint(it, d.client)}</div>
         <div class="full lt"><span>Line total: <b data-lt="${ci}-${ii}">${money((Number(it.qty)||0)*(Number(it.price)||0))}</b></span><button class="x" data-rmi="${ci}-${ii}">✕</button></div>
       </div>`).join('')}
-      <button class="addline" data-addi="${ci}">+ Add line</button></div>`).join('');
+      <button class="addline" data-addi="${ci}">+ Add line</button>
+      ${quick.length ? `<div class="small muted" style="margin-top:8px">Quick add:</div><div class="chips scroll" style="margin-top:4px">${quick.map(q2 => `<button type="button" class="chipbtn add" data-qadd="${ci}" data-item="${esc(q2.item)}">${esc(q2.item)}</button>`).join('')}</div>` : ''}</div>`).join('');
   };
   drawItems(); preview();
   $('#cats').addEventListener('input', e => {
@@ -2156,11 +2408,35 @@ function invoiceEditor(v, id, q){
     else {
       d.items[ci].items[ii][f] = (f === 'qty' || f === 'price') ? (parseFloat(t.value) || 0) : t.value;
       const it = d.items[ci].items[ii]; const lt = $(`[data-lt="${ci}-${ii}"]`); if(lt) lt.textContent = money((Number(it.qty)||0)*(Number(it.price)||0));
+      const sg = $(`[data-sg="${ci}-${ii}"]`); if(sg && f !== 'item') sg.innerHTML = priceHint(it, val('iClient'));
     }
     preview();
   });
+  // picking or typing a known item fills in its usual description and price
+  $('#cats').addEventListener('change', e => {
+    const t = e.target, ci = t.dataset.c, ii = t.dataset.i;
+    if(ii == null || (t.dataset.f !== 'item' && t.dataset.f !== 'desc')) return;
+    const it = d.items[ci].items[ii], b = bookFor(it.item, it.desc, val('iClient'));
+    if(b){
+      let changed = false;
+      if(t.dataset.f === 'item' && !it.desc && b.desc){ it.desc = b.desc; changed = true; }
+      if(!Number(it.price)){ it.price = b.price; changed = true; }
+      if(changed){ drawItems(); preview(); return; }
+    }
+    const sg = $(`[data-sg="${ci}-${ii}"]`); if(sg) sg.innerHTML = priceHint(it, val('iClient'));
+  });
   $('#cats').addEventListener('click', e => {
     const t = e.target;
+    const up = t.closest('[data-useprice]');
+    if(up){ const [c, i] = up.closest('[data-sg]').dataset.sg.split('-').map(Number); d.items[c].items[i].price = Number(up.dataset.useprice); drawItems(); preview(); return; }
+    const qa = t.closest('[data-qadd]');
+    if(qa){
+      const b = bookFor(qa.dataset.item, '', val('iClient')), cat = d.items[+qa.dataset.qadd];
+      const blank = cat.items.find(x => !x.item && !x.desc && !Number(x.price));
+      const line = { item: qa.dataset.item, desc: b ? b.desc : '', qty: 1, price: b ? b.price : 0 };
+      if(blank) Object.assign(blank, line); else cat.items.push(line);
+      drawItems(); preview(); return;
+    }
     if(t.dataset.rmc != null){ d.items.splice(+t.dataset.rmc, 1); }
     else if(t.dataset.rmi){ const [c, i] = t.dataset.rmi.split('-').map(Number); d.items[c].items.splice(i, 1); }
     else if(t.dataset.addi != null){ d.items[+t.dataset.addi].items.push({ item:'', desc:'', qty:1, price:0 }); }
@@ -2170,10 +2446,16 @@ function invoiceEditor(v, id, q){
   $('#addCat').onclick = () => { d.items.push({ name:'', items:[{ item:'', desc:'', qty:1, price:0 }] }); drawItems(); preview(); };
   $$('.ed-form input:not([data-c]), .ed-form textarea').forEach(el => el.addEventListener('input', preview));
   $('#iVatOn').addEventListener('change', preview);
-  $('#iClient').addEventListener('change', () => {
-    const c = (state.clients||[]).find(c => c.name.toLowerCase() === val('iClient').toLowerCase());
-    if(c){ if(!val('iAddr')) $('#iAddr').value = c.address; if(!val('iVat')) $('#iVat').value = c.vatReg; preview(); }
-  });
+  const fillLocs = () => { $('#locList').innerHTML = branchesOf(val('iClient')).map(l => `<option value="${esc(l)}">`).join(''); };
+  const fillClient = () => {
+    const c = clientEntry(val('iClient'), val('iLoc'));
+    if(c){ if(!val('iAddr') && c.address) $('#iAddr').value = c.address; if(!val('iVat') && c.vatReg) $('#iVat').value = c.vatReg; }
+    fillLocs(); preview();
+    $$('[data-sg]').forEach(sg => { const [ci, ii] = sg.dataset.sg.split('-').map(Number); const it = d.items[ci] && d.items[ci].items[ii]; if(it) sg.innerHTML = priceHint(it, val('iClient')); });
+  };
+  $('#iClient').addEventListener('change', fillClient);
+  $('#iLoc').addEventListener('change', fillClient);
+  fillLocs();
   $$('#typeSeg button').forEach(b => b.onclick = () => { d.type = b.dataset.k; if(d.type === 'Quote') d.jobId = ''; $$('#typeSeg button').forEach(x => x.classList.toggle('on', x === b)); $('label[for=iNo]').textContent = d.type + ' number'; preview(); });
   $$('#edTabs button').forEach(b => b.onclick = () => { $('#editor').dataset.tab = b.dataset.k; $$('#edTabs button').forEach(x => x.classList.toggle('on', x === b)); fitDocs(); });
   const save = async (btn, pdf) => busy(btn, 'Saving…', async () => {
@@ -2182,7 +2464,7 @@ function invoiceEditor(v, id, q){
     if(!res.ok) return toast(res.message, true);
     const saved = state.data.Invoices.find(x => x.id === res.record.id) || res.record;
     toast(saved.type + ' ' + saved.number + ' saved.');
-    if(pdf && saved.items) await exportPDF(invoiceDocHTML(saved, state.settings), { width:800, filename:`BMES_${saved.type}_${safeName(saved.number)}_${saved.date.replace(/-/g,'')}.pdf`, breaks:'tbody tr, thead tr, .inv-totals tr, .inv-notes, .inv-prepared, .inv-bottom-row, .inv-top' });
+    if(pdf && saved.items) await exportPDF(invoiceDocHTML(saved, state.settings), invoicePdf(saved));
     go('#/invoices/' + res.record.id);
   });
   $('#saveBtn').onclick = e => save(e.currentTarget, true);
@@ -2363,12 +2645,12 @@ function certView(v, id){
   if(!c) return v.innerHTML = head('Certificate', '#/certificates') + '<div class="notice bad">Not found.</div>';
   const html = certDocHTML(c, state.settings), st = certStatus(c);
   v.innerHTML = head('Certificate ' + c.number, '#/certificates', `<span class="chip ${st.cls}">${esc(st.label)}</span>`) + `
-    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button><button class="btn ghost" id="cPrint">Print</button>
+    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button>${isBoss() || c.createdBy === state.me.id ? `<a class="btn" href="#/email?kind=certificate&id=${c.id}">Email</a>` : ''}<button class="btn ghost" id="cPrint">Print</button>
       ${isBoss() || c.createdBy === state.me.id ? `<a class="btn ghost" href="#/certificates/${c.id}/edit">Edit</a>` : ''}
       <a class="btn ghost" href="#/certificates/new?renew=${c.id}">Renew</a>${isBoss() ? '<button class="btn danger" id="cDel">Delete</button>' : ''}</div></div>
     <div class="mt">${docFrame(html)}</div>`;
   requestAnimationFrame(() => fitDocs(v));
-  $('#cPdf').onclick = e => busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, { width:1000, fitOnePage:true, orientation:'landscape', filename:`bmes-certificate-${safeName(c.client).toLowerCase()}-${c.number}.pdf` }));
+  $('#cPdf').onclick = e => busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, certPdf(c)));
   $('#cPrint').onclick = () => printDoc(html, true);
   if($('#cDel')) $('#cDel').onclick = e => confirmDelete('Certificates', c.id, 'certificate ' + c.number, '#/certificates')(e.currentTarget);
 }
@@ -2420,7 +2702,7 @@ function certEditor(v, id, q){
     const res = await call('saveCertificate', { record: Object.assign({}, c, { id: ex && ex.id }) });
     if(!res.ok) return toast(res.message, true);
     toast('Certificate ' + res.record.number + ' saved.');
-    if(pdf) await exportPDF(certDocHTML(res.record, state.settings), { width:1000, fitOnePage:true, orientation:'landscape', filename:`bmes-certificate-${safeName(res.record.client).toLowerCase()}-${res.record.number}.pdf` });
+    if(pdf) await exportPDF(certDocHTML(res.record, state.settings), certPdf(res.record));
     go('#/certificates/' + res.record.id);
   });
   $('#cSave').onclick = e => save(e.currentTarget, true);
@@ -2440,7 +2722,7 @@ route('statements', (v, p, q) => {
         <div class="field"><label for="sClient">Client</label><select id="sClient">${opt('', o.client, 'Choose a client…')}${names.map(n => opt(n, o.client, n + (owing[n] > 0 ? ' · owes ' + money(owing[n]) : ''))).join('')}</select></div>
         <div class="grid g3">${fInput('sDate', 'Statement date', o.stDate, { type:'date' })}${fInput('sFrom', 'Period from (optional)', o.from, { type:'date' })}${fInput('sTo', 'Period to (optional)', o.to, { type:'date' })}</div>
         <label class="check"><input type="checkbox" id="sPaid" ${o.showPaid ? 'checked' : ''}> Include invoices already paid</label>
-        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn ghost" id="sPrint">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn" id="sMail">Email</button><button class="btn ghost" id="sPrint">Print</button></div>
         <p class="small muted mt">Invoices and payments come straight from what's been recorded, so there's nothing to type in.</p>
       </div>
       <div id="sPrev" class="mt"></div>
@@ -2452,12 +2734,14 @@ route('statements', (v, p, q) => {
     const nums = new Set(inv.map(i => String(i.number)));
     const pays = state.data.Payments.filter(p => nums.has(String(p.invoiceNo))).sort((a, b) => a.date.localeCompare(b.date));
     html = statementDocHTML({ client: o.client, stDate: o.stDate, from: o.from, to: o.to, invoices: inv, payments: pays }, state.settings);
+    o.html = html;
     $('#sPrev').innerHTML = o.client ? docFrame(html) : '<div class="empty"><b>Pick a client</b>Their invoices and payments fill in by themselves.</div>';
     fitDocs($('#sPrev'));
   };
   $$('#stEd input, #stEd select').forEach(el => el.addEventListener('change', draw));
   draw();
-  $('#sPdf').onclick = e => { if(!o.client) return toast('Pick a client first.', true); busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, { width:800, filename:`BMES_Statement_${safeName(o.client)}_${o.stDate.replace(/-/g,'')}.pdf`, breaks:'tr, .totals, h3, .bank, .foot, .head, .title, .to' })); };
+  $('#sPdf').onclick = e => { if(!o.client) return toast('Pick a client first.', true); busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, statementPdf(o))); };
+  $('#sMail').onclick = () => { if(!o.client) return toast('Pick a client first.', true); go('#/email?kind=statement'); };
   $('#sPrint').onclick = () => { if(!o.client) return toast('Pick a client first.', true); printDoc(html); };
 });
 
@@ -2560,6 +2844,10 @@ route('settings', (v) => {
       <div class="card"><h2>Banking details</h2>${F('bankName','Bank')}${F('bankAccountName','Account name')}<div class="grid g2">${F('bankAccountNo','Account number')}${F('bankBranch','Branch code')}</div></div>
       <div class="card"><h2>Numbers and money</h2><div class="grid g2">${F('nextInvoiceNo','Next invoice number',{ type:'number', hint:'Used only if higher than the last one saved.' })}${F('nextQuoteNo','Next quote number',{ type:'number' })}${F('vatRate','VAT %',{ type:'number' })}${F('overdueDays','Overdue after (days)',{ type:'number' })}</div></div>
       <div class="card"><h2>Lists</h2>${A('serviceTypes','Types of work (one per line)',{ rows:5 })}${A('expenseCategories','Expense categories (one per line)',{ rows:5 })}${A('paymentMethods','Payment methods (one per line)',{ rows:4 })}${s.workPhrases != null ? A('workPhrases','Work done phrases (one per line). Start a line with a type of work and a colon, like "Plumbing: Fixed leak", to show it only for that type.',{ rows:8 }) : ''}</div>
+      ${s.emailBody != null ? `<div class="card"><h2>Email</h2>
+        ${F('emailSubject','Subject')}${A('emailBody','Message',{ rows:6 })}
+        <p class="small muted" style="margin-top:-4px">These fill in by themselves: {greeting} (Morning, Afternoon or Evening), {client}, {location} (the branch), {doc} (invoice, quote, certificate or statement), {number}, {job} (the first item, like "proover"), {extras} (adds "and job card attached" when you attach one) and {sender} (whoever is sending).</p>
+        ${F('emailCc','Always CC (optional)',{ type:'email', ph:'e.g. the boss\'s own email' })}${F('emailReplyTo','Replies go to (optional)',{ type:'email', hint:'Leave empty for replies to go to the BMES Gmail.' })}</div>` : ''}
       <div class="card"><h2>Certificate defaults</h2>${F('certTitle','Title')}${F('certSubtitle','Type of certification')}${F('certEngaged','Engaged for')}${A('certRegs','Regulations line',{ rows:3 })}${A('certDesc','Description of work',{ rows:3 })}${F('certValidMonths','Valid for (months)',{ type:'number' })}</div>
     </div>
     <div class="btnrow mt"><button class="btn orange" id="stSave">Save settings</button></div>`;
@@ -2807,7 +3095,7 @@ function renderDashboard(v){
 
 // ---------- sample data for demo mode (made-up clients and amounts) ----------
 function seedDemo(){
-  const db = { v:3 };
+  const db = { v:4 };
   const S = Core.createMemStore(db);
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -2819,6 +3107,7 @@ function seedDemo(){
     { id:'u_neo', name:'Neo', pin:'2222', role:'staff', perms:'jobs,invoices,expenses,certificates' }
   ];
   users.forEach(u => { const salt = 'salt_' + u.id; S.insert('Users', { id:u.id, name:u.name, salt, pinHash: Core.hashPin(u.pin, salt), role:u.role, perms:u.perms, active:'yes', createdAt:new Date().toISOString() }); });
+  const BRANCHES = { 'Sunrise Bakery':['Broadhurst','Main Mall'], 'Golden Crust Bakery':['Mogoditshane','Airport Junction','Game City'], 'Lobatse Road Supermarket':['Lobatse Road','Block 8'] };
   const clients = [
     ['Sunrise Bakery','Plot 2231, Broadhurst, Gaborone'], ['Golden Crust Bakery','Unit 4, Mogoditshane Mall'], ['Fresh Loaf Deli','Plot 512, Tlokweng'],
     ['Kgale Hill Butchery','Kgale Hill Shopping Centre'], ['Phakalane Patisserie','Phakalane Golf Estate'], ['Gaborone Pie Co','Plot 88, Commerce Park'],
@@ -2859,7 +3148,7 @@ function seedDemo(){
         const t = Core.invoiceTotals(items, 0, true, 14);
         const maker = rnd() < .7 ? users[0] : users[2];
         const num = String(invNo++);
-        S.insert('Invoices', { id:id(), type:'Invoice', number:num, date:iso(idate), client:cl[0], address:cl[1], vatReg:'', orderNo: rnd() < .3 ? 'PO' + Math.floor(1000 + rnd()*9000) : '', preparedBy:maker.name, items:JSON.stringify(items), discount:0, vatOn:'yes', vatRate:14, subtotal:t.subtotal, vat:t.vat, total:t.total, notes:'Payment due within 30 days.', jobId:job.id, quoteRef:'', status:'Issued', createdBy:maker.id, createdByName:maker.name, createdAt:idate.toISOString(), updatedAt:idate.toISOString() });
+        S.insert('Invoices', { id:id(), type:'Invoice', number:num, date:iso(idate), client:cl[0], location: (BRANCHES[cl[0]] ? pick(BRANCHES[cl[0]]) : ''), address:cl[1], vatReg:'', orderNo: rnd() < .3 ? 'PO' + Math.floor(1000 + rnd()*9000) : '', preparedBy:maker.name, items:JSON.stringify(items), discount:0, vatOn:'yes', vatRate:14, subtotal:t.subtotal, vat:t.vat, total:t.total, notes:'Payment due within 30 days.', jobId:job.id, quoteRef:'', status:'Issued', createdBy:maker.id, createdByName:maker.name, createdAt:idate.toISOString(), updatedAt:idate.toISOString() });
         job.invoiceNo = num; job.status = 'Invoiced';
         // payment behaviour: older invoices mostly paid
         const r = rnd(), iage = Math.round((today - idate) / 86400000);

@@ -777,14 +777,35 @@ function saveJob(req, me, S){
   }
   rec.jobCardNo = ex ? str(ex.jobCardNo) : '';
   return S.lock(function(){
-    if(!rec.jobCardNo && (photos.length || rec.signature)){
+    // every finished job gets a job card number (e-0001, e-0002, ...), whoever logged it
+    if(!rec.jobCardNo && !planned){
       var s = readSettings(S), max = 0;
       S.read('Jobs').forEach(function(x){ var n = digits(x.jobCardNo); if(n > max) max = n; });
       var n = Math.max(digits(s.nextJobCardNo), max + 1);
       writeSetting(S, 'nextJobCardNo', n + 1);
-      rec.jobCardNo = 'JC-' + ('000' + n).slice(-4);
+      rec.jobCardNo = jobCardLabel(n);
     }
     return upsert(S, 'Jobs', stamp(rec, me, S, ex), ex);
+  });
+}
+function jobCardLabel(n){ return 'e-' + ('000' + n).slice(-4); }
+// Gives every finished job a job card number and changes old JC-0001 style numbers to e-0001.
+// Runs from setup, so jobs logged before this update get numbers too. Returns how many jobs changed.
+function numberJobCards(S){
+  return S.lock(function(){
+    var jobs = S.read('Jobs'), s = readSettings(S), max = 0, changed = 0;
+    jobs.forEach(function(j){ var n = digits(j.jobCardNo); if(n > max) max = n; });
+    var next = Math.max(digits(s.nextJobCardNo), max + 1);
+    jobs.slice().sort(function(a, b){ return (str(a.date) + str(a.createdAt)).localeCompare(str(b.date) + str(b.createdAt)); }).forEach(function(j){
+      var label = str(j.jobCardNo), want = label;
+      if(/^JC-/i.test(label)) want = jobCardLabel(digits(label));
+      else if(!label && j.status !== 'Scheduled' && j.status !== 'In progress') want = jobCardLabel(next++);
+      if(want === label) return;
+      var rec = {}; TABLES.Jobs.forEach(function(h){ rec[h] = j[h]; }); rec.jobCardNo = want;
+      S.update('Jobs', 'id', j.id, rec); changed++;
+    });
+    writeSetting(S, 'nextJobCardNo', next);
+    return changed;
   });
 }
 function safeFile(s){ return str(s, 40).replace(/[^A-Za-z0-9]+/g, '-'); }
@@ -1296,7 +1317,7 @@ function createMemStore(db, persist){
   return S;
 }
 
-return { handle, invoiceTotals, TABLES, PERMS, JOB_STATUSES, DEFAULT_STAFF_PERMS, DEFAULT_SETTINGS, createMemStore, hashPin };
+return { handle, invoiceTotals, TABLES, PERMS, JOB_STATUSES, DEFAULT_STAFF_PERMS, DEFAULT_SETTINGS, createMemStore, hashPin, numberJobCards };
 })();
 </script>
 <script>
@@ -1339,6 +1360,7 @@ function demoStore(){
   try { db = JSON.parse(store.get('bmes_demo_db') || 'null'); } catch(e){}
   if(!db || db.v !== 4){ db = seedDemo(); }
   demoS = Core.createMemStore(db, d => { try { store.set('bmes_demo_db', JSON.stringify(d)); } catch(e){} });
+  try { Core.numberJobCards(demoS); demoS.flush && demoS.flush(); } catch(e){}
   store.set('bmes_demo_db', JSON.stringify(db));
   return demoS;
 }
@@ -2191,7 +2213,7 @@ route('email', (v, p, q) => {
       ${fArea('mBody', 'Message', fillTemplate(bodyTpl, Object.assign(vars(), D.jobCard ? { extras: ' and job card attached' } : {})), { rows: D.bodyTpl ? 12 : 7 })}
       <div class="section">Attachments</div>
       <label class="check"><input type="checkbox" id="mPdf" ${D.pdfOff ? '' : 'checked'}> ${esc(D.pdf.filename)}</label>
-      ${D.jobCard ? `<label class="check"><input type="checkbox" id="mJc" checked> Job card ${esc(D.jobCard.jobCardNo)} (with photos and signature)</label>` : ''}
+      ${D.jobCard ? `<label class="check"><input type="checkbox" id="mJc" checked> Job card ${esc(D.jobCard.jobCardNo)}${D.jobCard.photos || D.jobCard.signature ? ' (with photos and signature)' : ''}</label>` : ''}
       <div id="mExtras"></div>
       <div class="field"><label for="mFiles">Add a job card or photos (optional)</label><input type="file" id="mFiles" accept="image/*,application/pdf" multiple></div>
       <div class="btnrow mt"><button class="btn orange" id="mSend">Send email</button></div>

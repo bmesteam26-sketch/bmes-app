@@ -246,6 +246,28 @@ details.more .morebody{padding-bottom:4px}
 .sugg{font-size:12.5px;color:var(--muted)}
 .sugg:empty{display:none}
 .linkbtn{border:0;background:none;color:var(--blue);font-weight:700;font-size:12.5px;padding:2px 0;cursor:pointer;text-decoration:underline}
+/* ---------- job card ---------- */
+.field label.btn{display:inline-flex;text-transform:none;letter-spacing:0;font-size:13px;color:var(--navy);margin:0}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.thumb{position:relative;width:86px}
+.thumb img{width:86px;height:86px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.thumb span{font-size:11.5px;color:var(--muted)}
+.thumb .x{position:absolute;top:-6px;right:-6px;background:#fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.25);font-size:14px;padding:2px 6px}
+.sigwrap{position:relative;border:1.5px dashed #b9b19c;border-radius:10px;background:#fff;touch-action:none}
+.sigwrap canvas{display:block;touch-action:none;border-radius:10px}
+.sighint{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#b9b19c;pointer-events:none;font-size:14px}
+.sigwrap.inked .sighint{display:none}
+.jc-doc .jc-table{width:100%;border-collapse:collapse;margin:4px 0 14px;font-size:13px}
+.jc-doc .jc-table th{text-align:left;width:150px;padding:7px 10px;background:#eef2f8;border:1px solid #D9D4C8}
+.jc-doc .jc-table td{padding:7px 10px;border:1px solid #D9D4C8}
+.jc-doc .jc-h{font-weight:800;color:var(--inv-navy);margin:16px 0 6px;font-size:13.5px;text-transform:uppercase;letter-spacing:.04em}
+.jc-doc .jc-box{border:1px solid #D9D4C8;border-radius:6px;padding:10px 12px;white-space:pre-wrap;min-height:40px}
+.jc-doc .jc-photos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.jc-doc figure{margin:0}
+.jc-doc figure img{width:100%;height:250px;object-fit:cover;border-radius:6px;border:1px solid #D9D4C8;display:block}
+.jc-doc figcaption{font-size:12px;color:#6b7280;margin-top:4px}
+.jc-doc .jc-sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:26px;align-items:end}
+.jc-doc .jc-sigimg{height:80px;max-width:100%;display:block;border-bottom:1px solid var(--inv-navy)}
 /* ---------- team ranking ---------- */
 .rank{display:grid;gap:4px}
 .rankrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line-2);text-decoration:none;color:inherit}
@@ -435,7 +457,7 @@ var CORE_VERSION = 1;
 
 var TABLES = {
   Users: ['id','name','pinHash','salt','role','perms','active','createdAt'],
-  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt'],
+  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt','photos','signature','signedBy','signedAt','jobCardNo'],
   Invoices: ['id','type','number','date','client','address','vatReg','orderNo','preparedBy','items','discount','vatOn','vatRate','subtotal','vat','total','notes','jobId','quoteRef','status','createdBy','createdByName','createdAt','updatedAt','location'],
   Payments: ['id','date','invoiceNo','client','amount','method','reference','notes','createdBy','createdByName','createdAt','updatedAt'],
   Expenses: ['id','date','category','description','supplier','amount','method','jobRef','receiptUrl','createdBy','createdByName','createdAt','updatedAt'],
@@ -479,7 +501,23 @@ var DEFAULT_SETTINGS = {
   emailSubject: 'BMES {job} {doc}',
   emailBody: '{greeting} good team {client} {location}, please find attached {doc}{extras} below.\n\nKind regards,\n{sender}',
   emailReplyTo: '',
-  emailCc: ''
+  emailCc: '',
+  appUrl: 'https://bmesteam26-sketch.github.io/bmes-app/',
+  timeZone: 'Africa/Gaborone',
+  nextJobCardNo: '1',
+  summaryOn: 'yes',
+  summaryTo: '',
+  summaryHour: '7',
+  autoRemind: 'no',
+  remindAfterDays: '30',
+  remindEveryDays: '7',
+  remindWeekday: '1',
+  reminderSubject: 'BMES payment reminder {client} {location}',
+  reminderBody: '{greeting} good team {client} {location}, this is a friendly reminder that the following is still outstanding:\n\n{invoices}\n\nTotal due: {total}\n\nPayment details:\n{bank}\n\nIf you have already paid, please send us the proof of payment and ignore this message.\n\nKind regards,\n{sender}',
+  autoRenewal: 'no',
+  renewalDaysBefore: '30',
+  renewalSubject: 'BMES {service} renewal {client}',
+  renewalBody: '{greeting} good team {client}, your {service} certificate ({number}) is valid until {validTo}. To stay compliant we would like to book your next service before then. Please reply with a day and time that suits you.\n\nKind regards,\n{sender}'
 };
 
 // ---------- small helpers ----------
@@ -699,7 +737,9 @@ function saveJob(req, me, S){
   if(ex && me.role !== 'boss' && ex.createdBy !== me.id && exAssigned.indexOf(me.id) < 0) throw UserError('You can only change jobs you made or that were given to you.');
   var users = S.read('Users');
   var assigned;
-  if(me.role === 'boss'){
+  if(me.role === 'boss' && j.assignedTo === undefined && ex){
+    assigned = exAssigned;   // not sent: keep who it was given to
+  } else if(me.role === 'boss'){
     var want = Array.isArray(j.assignedTo) ? j.assignedTo : str(j.assignedTo).split(',');
     assigned = want.filter(function(id, i){ return id && want.indexOf(id) === i && users.some(function(u){ return u.id === id; }); });
   } else {
@@ -721,7 +761,41 @@ function saveJob(req, me, S){
     doneAt: planned ? '' : ((ex && ex.doneAt) || S.now())
   };
   if(planned && !rec.task) throw UserError('Say what needs doing on this job.');
-  return upsert(S, 'Jobs', stamp(rec, me, S, ex), ex);
+  // job card: photos and the client's signature
+  var photos = []; try { photos = JSON.parse((ex && ex.photos) || '[]'); } catch(e){ photos = []; }
+  if(Array.isArray(req.removePhotos)) photos = photos.filter(function(p){ return req.removePhotos.indexOf(p.id) < 0; });
+  (Array.isArray(req.newPhotos) ? req.newPhotos : []).forEach(function(p, i){
+    if(photos.length >= 8 || !p || !p.data) return;
+    photos.push({ id: S.saveImage('job_' + rec.date + '_' + safeFile(rec.client) + '_' + (photos.length + 1) + '.jpg', 'image/jpeg', String(p.data)), label: str(p.label, 20) || 'Photo' });
+  });
+  rec.photos = photos.length ? JSON.stringify(photos) : '';
+  rec.signature = ex ? str(ex.signature) : ''; rec.signedBy = ex ? str(ex.signedBy) : ''; rec.signedAt = ex ? str(ex.signedAt) : '';
+  if(req.signature && req.signature.data){
+    rec.signedBy = need(req.signature.name, 'The name of the person signing');
+    rec.signature = S.saveImage('signature_' + rec.date + '_' + safeFile(rec.client) + '.png', 'image/png', String(req.signature.data));
+    rec.signedAt = S.now();
+  }
+  rec.jobCardNo = ex ? str(ex.jobCardNo) : '';
+  return S.lock(function(){
+    if(!rec.jobCardNo && (photos.length || rec.signature)){
+      var s = readSettings(S), max = 0;
+      S.read('Jobs').forEach(function(x){ var n = digits(x.jobCardNo); if(n > max) max = n; });
+      var n = Math.max(digits(s.nextJobCardNo), max + 1);
+      writeSetting(S, 'nextJobCardNo', n + 1);
+      rec.jobCardNo = 'JC-' + ('000' + n).slice(-4);
+    }
+    return upsert(S, 'Jobs', stamp(rec, me, S, ex), ex);
+  });
+}
+function safeFile(s){ return str(s, 40).replace(/[^A-Za-z0-9]+/g, '-'); }
+function getJobImages(req, me, S){
+  var j = findById(S, 'Jobs', req.id);
+  if(!j) throw UserError('That job no longer exists.');
+  if(me.role !== 'boss' && j.createdBy !== me.id && str(j.assignedTo).split(',').indexOf(me.id) < 0) throw UserError('You can only open job cards for your own jobs.');
+  var out = {}, photos = []; try { photos = JSON.parse(j.photos || '[]'); } catch(e){}
+  photos.forEach(function(p){ try { out[p.id] = S.readImage(p.id); } catch(e){ out[p.id] = ''; } });
+  if(j.signature){ try { out[j.signature] = S.readImage(j.signature); } catch(e){ out[j.signature] = ''; } }
+  return ok({ images: out });
 }
 
 function nextNumber(S, settingKey, type, prefixRe){
@@ -935,12 +1009,16 @@ function sendEmail(req, me, S){
   var kind = str(req.kind), table = null, doc = null;
   if(kind === 'invoice'){ table = 'Invoices'; mustCan(me, 'invoices'); }
   else if(kind === 'certificate'){ table = 'Certificates'; mustCan(me, 'certificates'); }
+  else if(kind === 'reminder'){ table = 'Invoices'; mustBoss(me); }
+  else if(kind === 'renewal'){ table = 'Certificates'; mustBoss(me); }
+  else if(kind === 'jobcard'){ table = 'Jobs'; mustCan(me, 'jobs'); }
   else if(kind === 'statement'){ mustBoss(me); }
   else throw UserError('That cannot be emailed.');
   if(table){
     doc = findById(S, table, req.id);
     if(!doc) throw UserError('That document no longer exists. Refresh and try again.');
-    if(me.role !== 'boss' && doc.createdBy !== me.id) throw UserError('You can only email documents you made.');
+    var mine = doc.createdBy === me.id || (table === 'Jobs' && str(doc.assignedTo).split(',').indexOf(me.id) >= 0);
+    if(me.role !== 'boss' && !mine) throw UserError('You can only email documents you made.');
   }
   var to = emailList(req.to), cc = emailList(req.cc);
   if(!to.length) throw UserError('Add at least one email address.');
@@ -955,12 +1033,205 @@ function sendEmail(req, me, S){
   var s = readSettings(S), replyTo = str(s.emailReplyTo, 120);
   var left = S.sendMail({ to: to.join(','), cc: cc.join(','), subject: subject, body: body, name: (me.name + ' - BMES').slice(0, 80),
     replyTo: EMAIL_RE.test(replyTo) ? replyTo : '', attachments: atts, count: to.length + cc.length });
-  var rec = { id: S.uuid(), at: S.now(), kind: kind, docId: doc ? doc.id : '', docNumber: doc ? str(doc.number) : str(req.docNumber, 40),
-    client: doc ? doc.client : str(req.client, 200), location: doc ? str(doc.location) : str(req.location, 120),
+  var rec = { id: S.uuid(), at: S.now(), kind: kind, docId: doc ? doc.id : '', docNumber: doc ? str(doc.number || doc.jobCardNo) : str(req.docNumber, 40),
+    client: doc ? doc.client : str(req.client, 200), location: doc ? str(doc.location || doc.address) : str(req.location, 120),
     to: to.join(', '), cc: cc.join(', '), subject: subject, attachments: atts.map(function(a){ return a.name; }).join(', '), sentBy: me.id, sentByName: me.name };
   S.insert('EmailLog', rec);
   rec.quotaLeft = left;
   return rec;
+}
+
+// ---------- automatic emails: morning summary, payment reminders, renewals ----------
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function niceDate(iso){ iso = str(iso).slice(0, 10); if(!isDate(iso)) return iso; var p = iso.split('-'); return Number(p[2]) + ' ' + MONTHS[Number(p[1]) - 1] + ' ' + p[0]; }
+function dayDiff(a, b){ return Math.round((Date.parse(str(b).slice(0,10) + 'T00:00:00Z') - Date.parse(str(a).slice(0,10) + 'T00:00:00Z')) / 86400000); }
+function addDaysISO(iso, n){ var d = new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000); return d.toISOString().slice(0, 10); }
+function greetingFor(hour){ return hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening'; }
+function fillTpl(tpl, v){
+  return String(tpl || '').replace(/\{(\w+)\}/g, function(m, k){ return v[k] != null ? v[k] : m; })
+    .split('\n').map(function(l){ return l.replace(/[ \t]{2,}/g, ' ').replace(/\s+,/g, ',').replace(/\s+\./g, '.').trim(); }).join('\n').trim();
+}
+function bankText(s){ return 'Bank: ' + s.bankName + '\nAccount name: ' + s.bankAccountName + '\nAccount number: ' + s.bankAccountNo + '\nBranch code: ' + s.bankBranch; }
+function bossName(S){ var b = S.read('Users').filter(function(u){ return u.role === 'boss' && u.active !== 'no'; })[0]; return b ? b.name : 'BMES'; }
+function escH(v){ return str(v, 5000).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
+// who to email for a client (and branch), from emails sent before
+function emailBook(S){
+  var exact = {}, byClient = {};
+  S.read('EmailLog').sort(function(a, b){ return str(a.at).localeCompare(str(b.at)); }).forEach(function(e){
+    if(!e.to || !e.client) return;
+    exact[lc(e.client) + '|' + lc(e.location)] = e.to; byClient[lc(e.client)] = e.to;
+  });
+  return function(client, location, strict){
+    var c = lc(client), l = lc(location);
+    if(exact[c + '|' + l]) return exact[c + '|' + l];
+    if(strict && l) return exact[c + '|'] || '';   // a branch only gets its own address
+    if(byClient[c]) return byClient[c];
+    var keys = Object.keys(byClient).filter(function(k){ return k && c.indexOf(k) === 0; }).sort(function(a, b){ return b.length - a.length; });
+    return keys.length ? byClient[keys[0]] : '';
+  };
+}
+function latestCerts(S){
+  var latest = {};
+  S.read('Certificates').forEach(function(c){ var k = lc(c.client) + '|' + lc(c.subtitle); if(!latest[k] || latest[k].validTo < c.validTo) latest[k] = c; });
+  return Object.keys(latest).map(function(k){ return latest[k]; });
+}
+
+// payment reminders that are due now, grouped per client and branch
+function dueReminders(S, clock, force){
+  var s = readSettings(S), after = num(s.remindAfterDays) || 30, every = num(s.remindEveryDays) || 7;
+  var log = S.read('EmailLog'), find = emailBook(S), groups = {}, skipped = [];
+  decorateInvoices(S.read('Invoices'), S.read('Payments')).filter(function(i){ return i.type === 'Invoice' && i.balance > 0.005 && dayDiff(i.date, clock.today) > after; }).forEach(function(i){
+    var last = log.filter(function(e){ return e.kind === 'reminder' && e.docId === i.id; }).map(function(e){ return str(e.at).slice(0, 10); }).sort().pop();
+    if(last && !force && dayDiff(last, clock.today) < every) return;
+    var place = i.location || i.address || '', k = lc(i.client) + '|' + lc(place);
+    var g = groups[k] || (groups[k] = { client: i.client, location: place, to: find(i.client, place, true), invoices: [], total: 0 });
+    g.invoices.push({ id: i.id, number: i.number, date: i.date, total: i.total, balance: i.balance, days: dayDiff(i.date, clock.today) }); g.total = r2(g.total + i.balance);
+  });
+  var list = Object.keys(groups).map(function(k){ return groups[k]; }).sort(function(a, b){ return b.total - a.total; });
+  return { send: list.filter(function(g){ return g.to; }), noEmail: list.filter(function(g){ return !g.to; }) };
+}
+function reminderEmail(s, g, sender, hour){
+  var v = { greeting: greetingFor(hour), client: g.client, location: g.location, sender: sender, bank: bankText(s), total: pula(g.total),
+    invoices: g.invoices.map(function(i){ return '- Invoice ' + i.number + ' dated ' + niceDate(i.date) + ': ' + pula(i.balance) + ' outstanding'; }).join('\n') };
+  return { subject: fillTpl(s.reminderSubject, v) || 'BMES payment reminder', body: fillTpl(s.reminderBody, v) };
+}
+function runReminders(S, clock, force){
+  var s = readSettings(S), sender = bossName(S), due = dueReminders(S, clock, force), sent = [];
+  due.send.slice(0, 25).forEach(function(g){
+    var m = reminderEmail(s, g, sender, clock.hour);
+    try {
+      S.sendMail({ to: emailList(g.to).join(','), cc: '', subject: m.subject, body: m.body, name: 'BMES', replyTo: EMAIL_RE.test(str(s.emailReplyTo)) ? str(s.emailReplyTo) : '', attachments: [], count: emailList(g.to).length });
+    } catch(e){ sent.push({ client: g.client, location: g.location, error: String(e.message || e) }); return; }
+    g.invoices.forEach(function(i){ S.insert('EmailLog', { id: S.uuid(), at: S.now(), kind: 'reminder', docId: i.id, docNumber: i.number, client: g.client, location: g.location, to: g.to, cc: '', subject: m.subject, attachments: '', sentBy: 'auto', sentByName: 'Automatic' }); });
+    sent.push({ client: g.client, location: g.location, to: g.to, total: g.total, invoices: g.invoices.length });
+  });
+  return { sent: sent, noEmail: due.noEmail };
+}
+
+// certificates that should get a renewal email now
+function dueRenewals(S, clock){
+  var s = readSettings(S), days = num(s.renewalDaysBefore) || 30, log = S.read('EmailLog'), find = emailBook(S), out = [], noEmail = [];
+  latestCerts(S).forEach(function(c){
+    var left = dayDiff(clock.today, c.validTo);
+    if(left < 0 || left > days) return;
+    if(log.some(function(e){ return e.kind === 'renewal' && e.docId === c.id; })) return;
+    var certMail = log.filter(function(e){ return e.kind === 'certificate' && e.docId === c.id; }).pop();
+    var to = certMail ? certMail.to : find(c.client, '');
+    (to ? out : noEmail).push({ id: c.id, number: c.number, client: c.client, service: lc(c.subtitle).replace(/\s*certification$/, '') || 'service', validTo: c.validTo, left: left, to: to });
+  });
+  return { send: out, noEmail: noEmail };
+}
+function renewalEmail(s, c, sender, hour){
+  var v = { greeting: greetingFor(hour), client: c.client, service: c.service, number: c.number, validTo: niceDate(c.validTo), sender: sender };
+  return { subject: fillTpl(s.renewalSubject, v) || 'BMES renewal', body: fillTpl(s.renewalBody, v) };
+}
+function runRenewals(S, clock){
+  var s = readSettings(S), sender = bossName(S), due = dueRenewals(S, clock), sent = [];
+  due.send.slice(0, 25).forEach(function(c){
+    var m = renewalEmail(s, c, sender, clock.hour);
+    try {
+      S.sendMail({ to: emailList(c.to).join(','), cc: '', subject: m.subject, body: m.body, name: 'BMES', replyTo: EMAIL_RE.test(str(s.emailReplyTo)) ? str(s.emailReplyTo) : '', attachments: [], count: emailList(c.to).length });
+    } catch(e){ sent.push({ client: c.client, error: String(e.message || e) }); return; }
+    S.insert('EmailLog', { id: S.uuid(), at: S.now(), kind: 'renewal', docId: c.id, docNumber: c.number, client: c.client, location: '', to: c.to, cc: '', subject: m.subject, attachments: '', sentBy: 'auto', sentByName: 'Automatic' });
+    sent.push({ client: c.client, to: c.to, validTo: c.validTo });
+  });
+  return { sent: sent, noEmail: due.noEmail };
+}
+
+// the boss's morning summary
+function buildSummary(S, clock, extra){
+  var s = readSettings(S), today = clock.today, yday = addDaysISO(today, -1), od = num(s.overdueDays) || 30;
+  var planned = function(j){ return j.status === 'Scheduled' || j.status === 'In progress'; };
+  var jobs = S.read('Jobs'), pays = S.read('Payments'), exps = S.read('Expenses');
+  var invs = decorateInvoices(S.read('Invoices'), pays).filter(function(i){ return i.type === 'Invoice'; });
+  var byTime = function(a, b){ return (a.time || '99:99').localeCompare(b.time || '99:99'); };
+  var todayJobs = jobs.filter(function(j){ return j.task && j.date === today; }).sort(byTime);
+  var late = jobs.filter(function(j){ return j.task && j.date < today && planned(j); });
+  var doneY = jobs.filter(function(j){ return !planned(j) && (j.doneAt ? str(j.doneAt).slice(0, 10) === yday : j.date === yday); });
+  var invY = invs.filter(function(i){ return i.date === yday; }), payY = pays.filter(function(p){ return p.date === yday; }), expY = exps.filter(function(x){ return x.date === yday; });
+  var sum = function(a, f){ return a.reduce(function(t, x){ return t + num(f(x)); }, 0); };
+  var unpaid = invs.filter(function(i){ return i.balance > 0.005; });
+  var overdue = unpaid.filter(function(i){ return dayDiff(i.date, today) > od; }).sort(function(a, b){ return b.balance - a.balance; });
+  var certs = latestCerts(S).map(function(c){ return { c: c, left: dayDiff(today, c.validTo) }; }).filter(function(x){ return x.left <= 30 && x.left >= -30; }).sort(function(a, b){ return a.left - b.left; });
+  var openQuotes = S.read('Invoices').filter(function(q){ return q.type === 'Quote' && q.status === 'Open' && dayDiff(q.date, today) >= 7; });
+
+  var T = [], H = [];
+  var sec = function(title){ T.push('', title.toUpperCase()); H.push('<h3 style="margin:22px 0 6px;font-size:15px;color:#0A1F44;border-bottom:2px solid #E8622C;padding-bottom:4px">' + escH(title) + '</h3>'); };
+  var line = function(t, h){ T.push(t); H.push('<div style="margin:3px 0">' + (h || escH(t)) + '</div>'); };
+  sec('Today, ' + niceDate(today));
+  if(!todayJobs.length) line('No jobs booked for today.');
+  var people = {};
+  todayJobs.forEach(function(j){ var k = j.assignedNames || 'Not assigned yet'; (people[k] = people[k] || []).push(j); });
+  Object.keys(people).forEach(function(p){
+    T.push(p + ':'); H.push('<div style="margin:8px 0 2px;font-weight:700">' + escH(p) + '</div>');
+    people[p].forEach(function(j){ line('  ' + (j.time || 'Any time') + '  ' + j.client + (j.location ? ' (' + j.location + ')' : '') + ': ' + j.task + (planned(j) ? '' : ' [done]'),
+      '<span style="color:#6b6658">' + escH(j.time || 'Any time') + '</span> &nbsp;' + escH(j.client) + (j.location ? ' (' + escH(j.location) + ')' : '') + ': ' + escH(j.task) + (planned(j) ? '' : ' <b style="color:#0a7a2a">done</b>')); });
+  });
+  if(late.length){ T.push(''); line(late.length + ' booked job' + (late.length === 1 ? '' : 's') + ' from earlier days still not finished:', '<b style="color:#b42318">' + late.length + ' booked job' + (late.length === 1 ? '' : 's') + ' from earlier days still not finished:</b>');
+    late.slice(0, 10).forEach(function(j){ line('  ' + niceDate(j.date) + '  ' + j.client + ': ' + j.task + ' (' + (j.assignedNames || 'not assigned') + ')'); }); }
+
+  sec('Yesterday');
+  line('Jobs finished: ' + doneY.length + (doneY.length ? ' (' + doneY.slice(0, 8).map(function(j){ return j.client; }).join(', ') + (doneY.length > 8 ? ', …' : '') + ')' : ''));
+  line('Invoiced: ' + pula(sum(invY, function(i){ return i.total; })) + ' on ' + invY.length + ' invoice' + (invY.length === 1 ? '' : 's'));
+  line('Payments received: ' + pula(sum(payY, function(p){ return p.amount; })) + ' (' + payY.length + ')');
+  line('Expenses: ' + pula(sum(expY, function(x){ return x.amount; })) + ' (' + expY.length + ')');
+
+  sec('Money owed');
+  line('Owed to BMES now: ' + pula(sum(unpaid, function(i){ return i.balance; })) + ' on ' + unpaid.length + ' invoice' + (unpaid.length === 1 ? '' : 's'));
+  if(overdue.length){
+    line('Overdue (over ' + od + ' days): ' + pula(sum(overdue, function(i){ return i.balance; })), '<b style="color:#b42318">Overdue (over ' + od + ' days): ' + pula(sum(overdue, function(i){ return i.balance; })) + '</b>');
+    overdue.slice(0, 10).forEach(function(i){ line('  ' + i.client + (i.location ? ' ' + i.location : '') + ', invoice ' + i.number + ': ' + pula(i.balance) + ' (' + dayDiff(i.date, today) + ' days)'); });
+    if(overdue.length > 10) line('  and ' + (overdue.length - 10) + ' more.');
+  } else line('Nothing overdue.');
+  if(openQuotes.length) line(openQuotes.length + ' quote' + (openQuotes.length === 1 ? '' : 's') + ' older than a week still waiting for an answer.');
+
+  sec('Certificates');
+  if(!certs.length) line('None ending in the next 30 days.');
+  certs.slice(0, 10).forEach(function(x){ line('  ' + x.c.client + ' (' + x.c.subtitle + '): ' + (x.left < 0 ? 'ended ' + (-x.left) + ' days ago' : 'ends ' + niceDate(x.c.validTo) + ', in ' + x.left + ' days')); });
+
+  if(extra && (extra.reminders || extra.renewals)){
+    sec('Sent automatically this morning');
+    if(extra.reminders){ extra.reminders.sent.forEach(function(r){ line(r.error ? 'Could not remind ' + r.client + ': ' + r.error : 'Payment reminder to ' + r.client + (r.location ? ' ' + r.location : '') + ' for ' + pula(r.total)); });
+      if(!extra.reminders.sent.length) line('No payment reminders were due.');
+      extra.reminders.noEmail.forEach(function(g){ line('No email address for ' + g.client + (g.location ? ' ' + g.location : '') + ', so no reminder was sent (' + pula(g.total) + ' overdue). Email them an invoice once from the app and it will be remembered.'); }); }
+    if(extra.renewals){ extra.renewals.sent.forEach(function(r){ line(r.error ? 'Could not send renewal to ' + r.client + ': ' + r.error : 'Renewal reminder to ' + r.client + ' (certificate ends ' + niceDate(r.validTo) + ')'); });
+      extra.renewals.noEmail.forEach(function(c){ line('No email address for ' + c.client + ', so no renewal email was sent.'); }); }
+  }
+  var url = str(s.appUrl, 300);
+  if(url){ T.push('', 'Open the app: ' + url); H.push('<p style="margin-top:22px"><a href="' + escH(url) + '" style="background:#E8622C;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Open the BMES app</a></p>'); }
+  var subject = 'BMES summary ' + niceDate(today) + ': ' + todayJobs.length + ' job' + (todayJobs.length === 1 ? '' : 's') + ' today' + (overdue.length ? ', ' + pula(sum(overdue, function(i){ return i.balance; })) + ' overdue' : '');
+  var html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#14213d;max-width:620px"><div style="font-size:18px;font-weight:800;color:#0A1F44">' + escH(greetingFor(clock.hour)) + ', here is the BMES summary</div>' + H.join('') + '</div>';
+  return { subject: subject, body: (greetingFor(clock.hour) + ', here is the BMES summary.\n' + T.join('\n')).trim(), html: html };
+}
+function summaryRecipient(S){ var s = readSettings(S), to = emailList(s.summaryTo).filter(function(e){ return EMAIL_RE.test(e); }); return to.length ? to.join(',') : S.ownerEmail(); }
+function sendSummary(S, clock, extra){
+  var m = buildSummary(S, clock, extra), to = summaryRecipient(S);
+  if(!to) throw UserError('Set "Send the summary to" in Settings first.');
+  S.sendMail({ to: to, cc: '', subject: m.subject, body: m.body, html: m.html, name: 'BMES app', replyTo: '', attachments: [], count: emailList(to).length });
+  return to;
+}
+// runs every hour from a Google trigger; each job happens at most once a day
+function runScheduled(S, clock){
+  var s = readSettings(S), done = [], extra = {};
+  if(clock.hour < (num(s.summaryHour) || 7)) return done;
+  var weekdayOk = s.remindWeekday === 'daily' || clock.weekday === num(s.remindWeekday);
+  if(s.autoRemind === 'yes' && weekdayOk && S.getProp('lastRemind') !== clock.today){ S.setProp('lastRemind', clock.today); extra.reminders = runReminders(S, clock, false); done.push('reminders'); }
+  if(s.autoRenewal === 'yes' && S.getProp('lastRenewal') !== clock.today){ S.setProp('lastRenewal', clock.today); extra.renewals = runRenewals(S, clock); done.push('renewals'); }
+  if(s.summaryOn !== 'no' && S.getProp('lastSummary') !== clock.today){ S.setProp('lastSummary', clock.today); sendSummary(S, clock, extra); done.push('summary'); }
+  return done;
+}
+// buttons in Settings (boss only)
+function automationAction(req, me, S){
+  mustBoss(me);
+  var clock = S.clock(), what = str(req.what);
+  if(what === 'preview'){
+    var r = dueReminders(S, clock, false), n = dueRenewals(S, clock);
+    return ok({ reminders: r, renewals: n, summaryTo: summaryRecipient(S) });
+  }
+  if(what === 'summary') return ok({ sentTo: sendSummary(S, clock, null) });
+  if(what === 'reminders') return ok({ result: runReminders(S, clock, false) });
+  if(what === 'renewals') return ok({ result: runRenewals(S, clock) });
+  throw UserError('Unknown request.');
 }
 
 // ---------- the single entry point ----------
@@ -977,6 +1248,8 @@ function handle(req, S){
     if(!me) return fail('Please sign in again.', 'auth');
     if(a === 'bootstrap') return ok(bootstrap(me, S));
     if(a === 'lookupInvoice') return lookupInvoice(req, me, S);
+    if(a === 'getJobImages') return getJobImages(req, me, S);
+    if(a === 'automation'){ var res = automationAction(req, me, S); S.flush && S.flush(); res.state = bootstrap(me, S); return res; }
     if(WRITE_ACTIONS[a]){
       var rec = WRITE_ACTIONS[a](req, me, S);
       S.flush && S.flush();
@@ -1014,7 +1287,11 @@ function createMemStore(db, persist){
     uuid: function(){ return 'x' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); },
     now: function(){ return new Date().toISOString(); },
     saveFile: function(name, mime, b64){ return 'data:' + mime + ';base64,' + b64; },
-    sendMail: function(m){ db.sent = db.sent || []; db.sent.push({ to: m.to, cc: m.cc, subject: m.subject, body: m.body, name: m.name, replyTo: m.replyTo, files: m.attachments.map(function(a){ return a.name + ' (' + Math.round(a.data.length * 0.75 / 1024) + ' KB)'; }) }); persist && persist(db); return 100 - db.sent.length; }
+    saveImage: function(name, mime, b64){ return 'data:' + mime + ';base64,' + b64; },
+    readImage: function(id){ return id; },
+    ownerEmail: function(){ return 'bmes.team26@gmail.com'; },
+    clock: function(){ var d = new Date(); var p = function(n){ return ('0' + n).slice(-2); }; return { today: d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()), hour: d.getHours(), weekday: d.getDay() }; },
+    sendMail: function(m){ db.sent = db.sent || []; db.sent.push({ to: m.to, cc: m.cc, subject: m.subject, body: m.body, html: !!m.html, name: m.name, replyTo: m.replyTo, files: m.attachments.map(function(a){ return a.name + ' (' + Math.round(a.data.length * 0.75 / 1024) + ' KB)'; }) }); persist && persist(db); return 100 - db.sent.length; }
   };
   return S;
 }
@@ -1852,8 +2129,31 @@ function emailDoc(kind, id){
   if(kind === 'invoice'){
     const inv = state.data.Invoices.find(x => x.id === id); if(!inv) return null;
     const first = (inv.items||[]).map(c => (c.items||[])[0]).find(Boolean);
+    const jc = inv.jobId ? state.data.Jobs.find(x => x.id === inv.jobId && x.jobCardNo) : null;
     return { kind, id, title: inv.type + ' ' + inv.number, doc: inv.type.toLowerCase(), number: inv.number, client: inv.client, location: inv.location || inv.address || '',
-      job: first ? lcs(first.item) : '', html: invoiceDocHTML(inv, state.settings), pdf: invoicePdf(inv), back: '#/invoices/' + inv.id };
+      job: first ? lcs(first.item) : '', html: invoiceDocHTML(inv, state.settings), pdf: invoicePdf(inv), back: '#/invoices/' + inv.id, jobCard: jc };
+  }
+  if(kind === 'reminder'){
+    const inv = state.data.Invoices.find(x => x.id === id); if(!inv) return null;
+    const s = state.settings, place = inv.location || inv.address || '';
+    return { kind, id, title: 'payment reminder', doc: 'invoice', number: inv.number, client: inv.client, location: place,
+      subjectTpl: s.reminderSubject || 'BMES payment reminder {client} {location}', bodyTpl: s.reminderBody,
+      vars: { invoices: '- Invoice ' + inv.number + ' dated ' + fmtDate(inv.date) + ': ' + money(inv.balance) + ' outstanding', total: money(inv.balance),
+        bank: 'Bank: ' + s.bankName + '\nAccount name: ' + s.bankAccountName + '\nAccount number: ' + s.bankAccountNo + '\nBranch code: ' + s.bankBranch },
+      html: invoiceDocHTML(inv, s), pdf: invoicePdf(inv), back: '#/invoices/' + inv.id };
+  }
+  if(kind === 'renewal'){
+    const c = state.data.Certificates.find(x => x.id === id); if(!c) return null;
+    const s = state.settings;
+    return { kind, id, title: 'renewal reminder', doc: 'certificate', number: c.number, client: c.client, location: '',
+      subjectTpl: s.renewalSubject || 'BMES {service} renewal {client}', bodyTpl: s.renewalBody,
+      vars: { service: lcs(c.subtitle).replace(/\s*certification$/, '') || 'service', validTo: fmtDate(c.validTo) },
+      html: certDocHTML(c, s), pdf: certPdf(c), pdfOff: true, back: '#/certificates/' + c.id };
+  }
+  if(kind === 'jobcard'){
+    const j = state.data.Jobs.find(x => x.id === id); if(!j) return null;
+    return { kind, id, title: 'job card ' + (j.jobCardNo || ''), doc: 'job card', number: j.jobCardNo, client: j.client, location: j.location || '',
+      job: lcs(j.service), pdf: jobCardPdfOpts(j), makeHtml: () => jobCardHTMLFor(j), back: '#/jobcard/' + j.id };
   }
   if(kind === 'certificate'){
     const c = state.data.Certificates.find(x => x.id === id); if(!c) return null;
@@ -1878,17 +2178,20 @@ route('email', (v, p, q) => {
   const sent = (state.emailLog || []).filter(e => (D.id && e.docId === D.id) || (!D.id && e.kind === D.kind && lcs(e.client) === lcs(D.client))).sort((a, b) => b.at.localeCompare(a.at));
   const extras = [];
   let bodyEdited = false;
-  const vars = () => ({ greeting: emailGreeting(), client: D.client, location: D.location, doc: D.doc, number: D.number, job: D.job, sender: state.me.name,
-    extras: extras.length ? ' and ' + (extras.length === 1 ? 'job card' : 'job cards') + ' attached' : '' });
-  const subject = fillTemplate(s.emailSubject || 'BMES {job} {doc}', vars()) || ('BMES ' + D.doc);
+  const attachJc = () => !!(D.jobCard && $('#mJc') && $('#mJc').checked);
+  const vars = () => Object.assign({ greeting: emailGreeting(), client: D.client, location: D.location, doc: D.doc, number: D.number, job: D.job, sender: state.me.name,
+    extras: (extras.length || attachJc()) ? ' and ' + (extras.length + (attachJc() ? 1 : 0) === 1 ? 'job card' : 'job cards') + ' attached' : '' }, D.vars || {});
+  const bodyTpl = D.bodyTpl || s.emailBody;
+  const subject = fillTemplate(D.subjectTpl || s.emailSubject || 'BMES {job} {doc}', vars()) || ('BMES ' + D.doc);
   v.innerHTML = head('Email ' + D.title, D.back) + `
     <div class="card">
       ${fInput('mTo', 'To', clientEmails(D.client, D.location), { type:'email', attrs:'multiple autocomplete="email" inputmode="email"', ph:'client@example.com', hint:'Several addresses? Separate them with commas. The app remembers them for ' + esc(D.client) + (D.location ? ' ' + esc(D.location) : '') + '.' })}
       ${fInput('mCc', 'CC (optional)', s.emailCc || '', { type:'email', attrs:'multiple inputmode="email"' })}
       ${fInput('mSubject', 'Subject', subject)}
-      ${fArea('mBody', 'Message', fillTemplate(s.emailBody, vars()), { rows:7 })}
+      ${fArea('mBody', 'Message', fillTemplate(bodyTpl, Object.assign(vars(), D.jobCard ? { extras: ' and job card attached' } : {})), { rows: D.bodyTpl ? 12 : 7 })}
       <div class="section">Attachments</div>
-      <label class="check"><input type="checkbox" id="mPdf" checked> ${esc(D.pdf.filename)}</label>
+      <label class="check"><input type="checkbox" id="mPdf" ${D.pdfOff ? '' : 'checked'}> ${esc(D.pdf.filename)}</label>
+      ${D.jobCard ? `<label class="check"><input type="checkbox" id="mJc" checked> Job card ${esc(D.jobCard.jobCardNo)} (with photos and signature)</label>` : ''}
       <div id="mExtras"></div>
       <div class="field"><label for="mFiles">Add a job card or photos (optional)</label><input type="file" id="mFiles" accept="image/*,application/pdf" multiple></div>
       <div class="btnrow mt"><button class="btn orange" id="mSend">Send email</button></div>
@@ -1898,8 +2201,9 @@ route('email', (v, p, q) => {
   $('#mBody').addEventListener('input', () => { bodyEdited = true; });
   const drawExtras = () => {
     $('#mExtras').innerHTML = extras.map((f, i) => `<div class="check" style="justify-content:space-between"><span>${esc(f.name)} <span class="small muted">${Math.max(1, Math.round(f.data.length * 0.75 / 1024))} KB</span></span><button class="x" data-rmx="${i}">✕</button></div>`).join('');
-    if(!bodyEdited) $('#mBody').value = fillTemplate(s.emailBody, vars());
+    if(!bodyEdited) $('#mBody').value = fillTemplate(bodyTpl, vars());
   };
+  if($('#mJc')) $('#mJc').onchange = drawExtras;
   $('#mExtras').onclick = e => { const b = e.target.closest('[data-rmx]'); if(b){ extras.splice(+b.dataset.rmx, 1); drawExtras(); } };
   $('#mFiles').onchange = async e => {
     for(const f of Array.from(e.target.files || [])){
@@ -1918,9 +2222,17 @@ route('email', (v, p, q) => {
     const attachments = [];
     if($('#mPdf').checked){
       e.currentTarget && (e.currentTarget.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span> Making PDF…');
-      const b64 = await exportPDF(D.html, Object.assign({}, D.pdf, { returnBase64: true }));
+      const html = D.makeHtml ? await D.makeHtml() : D.html;
+      if(!html) return;
+      const b64 = await exportPDF(html, Object.assign({}, D.pdf, { returnBase64: true }));
       if(!b64) return;
       attachments.push({ name: D.pdf.filename, mime:'application/pdf', data: b64 });
+    }
+    if(attachJc()){
+      const jh = await jobCardHTMLFor(D.jobCard); if(!jh) return;
+      const o = jobCardPdfOpts(D.jobCard), b64 = await exportPDF(jh, Object.assign({}, o, { returnBase64: true }));
+      if(!b64) return;
+      attachments.push({ name: o.filename, mime:'application/pdf', data: b64 });
     }
     extras.forEach(x => attachments.push(x));
     const res = await call('sendEmail', { kind: D.kind, id: D.id, client: D.client, location: D.location, docNumber: D.number,
@@ -1931,10 +2243,135 @@ route('email', (v, p, q) => {
     go(D.back);
   });
 });
+function reminderLine(docId){
+  const e = (state.emailLog || []).filter(x => x.docId === docId && x.kind === 'reminder').sort((a, b) => b.at.localeCompare(a.at))[0];
+  return e ? `<p class="small muted">Payment reminder sent ${esc(fmtDate(e.at.slice(0,10)))}${e.sentByName === 'Automatic' ? ' automatically' : ' by ' + esc(e.sentByName)}.</p>` : '';
+}
 function emailedLine(docId){
-  const e = (state.emailLog || []).filter(x => x.docId === docId).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const e = (state.emailLog || []).filter(x => x.docId === docId && x.kind !== 'reminder' && x.kind !== 'renewal').sort((a, b) => b.at.localeCompare(a.at))[0];
   return e ? `<p class="small muted mt">Emailed to ${esc(e.to)} on ${esc(fmtDate(e.at.slice(0,10)))} by ${esc(e.sentByName)}.</p>` : '';
 }
+
+// ===================== DIGITAL JOB CARD =====================
+const jobPhotos = j => { try { return JSON.parse((j && j.photos) || '[]'); } catch(e){ return []; } };
+
+// the photo and signature part of the job form
+function jobCardField(r){
+  const have = jobPhotos(r);
+  return `<details class="more" id="cardBox" ${have.length || r.signature ? 'open' : ''}><summary>Job card: photos and client signature ${r.jobCardNo ? '<span class="small muted">· ' + esc(r.jobCardNo) + '</span>' : ''}</summary><div class="morebody">
+    <div class="field"><label>Photos (before and after)</label>
+      <div class="chips" id="havePhotos">${have.map(p => `<span class="chipbtn" data-ph="${esc(p.id)}">${esc(p.label)} photo <button type="button" class="x" style="font-size:15px;padding:0 0 0 6px" data-rmph="${esc(p.id)}">✕</button></span>`).join('')}</div>
+      <div class="thumbs" id="newPhotos"></div>
+      <div class="btnrow" style="margin-top:8px"><label class="btn ghost sm" style="flex:none">+ Before photo<input type="file" accept="image/*" capture="environment" data-label="Before" class="phin" hidden></label>
+      <label class="btn ghost sm" style="flex:none">+ After photo<input type="file" accept="image/*" capture="environment" data-label="After" class="phin" hidden></label></div>
+      <div class="hint">Up to 8 photos. They go on the job card PDF.</div></div>
+    <div class="field"><label>Client signature</label>
+      ${r.signature ? `<div class="notice good" id="signedNote">Signed by <b>${esc(r.signedBy)}</b> on ${esc(fmtDate(String(r.signedAt).slice(0,10)))}. <button type="button" class="linkbtn" id="resign">Sign again</button></div>` : ''}
+      <div id="sigArea" ${r.signature ? 'class="hidden"' : ''}>
+        <input class="input" id="sigName" placeholder="Name of the person signing" style="margin-bottom:8px">
+        <div class="sigwrap"><canvas id="sigPad"></canvas><span class="sighint">Sign here with a finger</span></div>
+        <button type="button" class="linkbtn" id="sigClear">Clear signature</button>
+      </div></div>
+  </div></details>`;
+}
+function wireJobCard(){
+  const state0 = { newPhotos: [], remove: [], signed: false };
+  const drawNew = () => { $('#newPhotos').innerHTML = state0.newPhotos.map((p, i) => `<div class="thumb"><img src="data:image/jpeg;base64,${p.data}" alt=""><span>${esc(p.label)}</span><button type="button" class="x" data-rmnew="${i}">✕</button></div>`).join(''); };
+  $$('.phin').forEach(inp => inp.onchange = async e => {
+    for(const f of Array.from(e.target.files || [])){
+      if(state0.newPhotos.length + jobPhotosLeft() >= 8){ toast('8 photos at most.', true); break; }
+      try { const d = await compressImage(f, 1280); state0.newPhotos.push({ label: inp.dataset.label, data: d.split(',')[1] }); } catch(err){ toast(err.message, true); }
+    }
+    e.target.value = ''; drawNew();
+  });
+  const jobPhotosLeft = () => $$('#havePhotos [data-ph]').length;
+  $('#cardBox').addEventListener('click', e => {
+    const rn = e.target.closest('[data-rmnew]'); if(rn){ state0.newPhotos.splice(+rn.dataset.rmnew, 1); drawNew(); return; }
+    const rh = e.target.closest('[data-rmph]'); if(rh){ state0.remove.push(rh.dataset.rmph); rh.closest('[data-ph]').remove(); }
+  });
+  if($('#resign')) $('#resign').onclick = () => { $('#sigArea').classList.remove('hidden'); $('#signedNote').classList.add('hidden'); setTimeout(sizePad, 30); };
+  // signature pad
+  const cv = $('#sigPad'), ctx = cv.getContext('2d');
+  let drawing = false, last = null;
+  const sizePad = () => {
+    const w = cv.parentElement.clientWidth; if(!w) return;
+    const ratio = window.devicePixelRatio || 1;
+    if(cv.width === Math.round(w * ratio)) return;
+    cv.width = Math.round(w * ratio); cv.height = Math.round(170 * ratio);
+    cv.style.width = w + 'px'; cv.style.height = '170px';
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0A1F44';
+    state0.signed = false; cv.parentElement.classList.remove('inked');
+  };
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true; last = pos(e); ctx.beginPath(); ctx.arc(last.x, last.y, 1.1, 0, Math.PI * 2); ctx.fillStyle = '#0A1F44'; ctx.fill(); state0.signed = true; cv.parentElement.classList.add('inked'); });
+  cv.addEventListener('pointermove', e => { if(!drawing) return; e.preventDefault(); const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev => cv.addEventListener(ev, () => { drawing = false; }));
+  $('#sigClear').onclick = () => { ctx.clearRect(0, 0, cv.width, cv.height); state0.signed = false; cv.parentElement.classList.remove('inked'); };
+  $('#cardBox').addEventListener('toggle', () => setTimeout(sizePad, 30));
+  setTimeout(sizePad, 50);
+  return {
+    // what to send with the job when it is saved
+    payload(){
+      const out = {};
+      if(state0.newPhotos.length) out.newPhotos = state0.newPhotos.map(p => ({ label: p.label, data: p.data }));
+      if(state0.remove.length) out.removePhotos = state0.remove.slice();
+      if(state0.signed && !$('#sigArea').classList.contains('hidden')){
+        const w = document.createElement('canvas'); w.width = cv.width; w.height = cv.height;
+        const c2 = w.getContext('2d'); c2.fillStyle = '#fff'; c2.fillRect(0, 0, w.width, w.height); c2.drawImage(cv, 0, 0);
+        out.signature = { name: val('sigName'), data: w.toDataURL('image/png').split(',')[1] };
+      }
+      return out;
+    },
+    needsName(){ return state0.signed && !$('#sigArea').classList.contains('hidden') && !val('sigName'); }
+  };
+}
+
+// the printable job card
+function jobCardDocHTML(j, images, s){
+  const img = id => images && images[id] ? images[id] : '';
+  const photos = jobPhotos(j).filter(p => img(p.id));
+  const row = (k, v) => v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '';
+  return `<div class="inv-doc jc-doc">
+    <img class="inv-watermark" src="${LOGO}" alt="">
+    <div class="inv-logo"><img src="${LOGO}" alt="BMES logo" style="width:96px;height:96px"></div>
+    <div class="inv-company-name">${esc(s.companyName)}</div>
+    <div class="inv-company-meta">${esc(s.address)}<br>Cell: ${esc(s.phone)} · E-mail: ${esc(s.email)}</div>
+    <hr class="inv-divider">
+    <div class="inv-top"><div><div class="doc-title" style="color:var(--inv-orange);font-size:22px;font-weight:800">JOB CARD</div></div>
+      <div class="doc-meta"><div>Job card No: ${esc(j.jobCardNo || '—')}</div><div>Date: ${esc((j.date||'').replace(/-/g,'/'))}${j.time ? ' ' + esc(j.time) : ''}</div>${j.invoiceNo ? `<div>Invoice No: ${esc(j.invoiceNo)}</div>` : ''}</div></div>
+    <table class="jc-table">${row('Customer', j.client)}${row('Branch / address', j.location)}${row('Contact', j.contact)}${row('Type of work', j.service)}${row('Technician(s)', j.technicians || j.assignedNames)}</table>
+    ${j.task ? `<div class="jc-h">Work requested</div><div class="jc-box">${esc(j.task)}</div>` : ''}
+    <div class="jc-h">Work done</div><div class="jc-box">${esc(j.description || '')}</div>
+    ${j.notes ? `<div class="jc-h">Notes</div><div class="jc-box">${esc(j.notes)}</div>` : ''}
+    ${photos.length ? `<div class="jc-h">Photos</div><div class="jc-photos">${photos.map(p => `<figure><img src="${img(p.id)}" alt=""><figcaption>${esc(p.label)}</figcaption></figure>`).join('')}</div>` : ''}
+    <div class="jc-sign"><div><div class="jc-h" style="margin-top:0">Customer signature</div>
+      ${j.signature && img(j.signature) ? `<img src="${img(j.signature)}" alt="Signature" class="jc-sigimg">` : '<div class="sig-line"></div>'}
+      <div class="sig-label">${j.signedBy ? esc(j.signedBy) + (j.signedAt ? ' · ' + esc(fmtDate(String(j.signedAt).slice(0,10))) : '') : 'Name and date'}</div></div>
+      <div><div class="jc-h" style="margin-top:0">Technician</div><div class="sig-line"></div><div class="sig-label">${esc(j.technicians || j.assignedNames || '')}</div></div></div>
+  </div>`;
+}
+function jobCardPdfOpts(j){ return { width:800, filename: ['BMES', 'Job-card', j.jobCardNo, j.client, j.location, (j.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf', breaks:'.jc-table tr, .jc-h, .jc-box, figure, .jc-sign, .inv-top' }; }
+async function jobCardHTMLFor(j){
+  const res = await call('getJobImages', { id: j.id });
+  if(!res.ok){ toast(res.message, true); return null; }
+  return jobCardDocHTML(j, res.images, state.settings);
+}
+
+route('jobcard', async (v, p) => {
+  const j = state.data.Jobs.find(x => x.id === p[0]);
+  if(!j) return v.innerHTML = head('Job card', '#/jobs') + '<div class="notice bad">That job was not found.</div>';
+  v.innerHTML = head('Job card ' + (j.jobCardNo || ''), '#/jobs/' + j.id) + '<div class="loading"><div class="spin"></div> Loading photos…</div>';
+  const html = await jobCardHTMLFor(j);
+  if(!html){ v.innerHTML = head('Job card', '#/jobs/' + j.id) + `<div class="notice bad">The photos could not be loaded. ${online ? '' : "You're offline."}</div>`; return; }
+  if(parseHash().parts[0] !== 'jobcard') return;
+  v.innerHTML = head('Job card ' + (j.jobCardNo || ''), '#/jobs/' + j.id) + `
+    <div class="card"><div class="btnrow"><button class="btn orange" id="jcPdf">Download PDF</button><a class="btn" href="#/email?kind=jobcard&id=${j.id}">Email</a><button class="btn ghost" id="jcPrint">Print</button></div>${emailedLine(j.id)}</div>
+    <div class="mt">${docFrame(html)}</div>`;
+  requestAnimationFrame(() => fitDocs(v));
+  setTimeout(() => fitDocs(v), 400);
+  $('#jcPdf').onclick = e => busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, jobCardPdfOpts(j)));
+  $('#jcPrint').onclick = () => printDoc(html);
+});
 
 // ===================== DAILY AGENDA =====================
 const PLANNED = s => s === 'Scheduled' || s === 'In progress';
@@ -2176,7 +2613,7 @@ function jobForm(v, id, q){
 
   let formBody;
   if(quick){
-    formBody = `${clientField}${svcField}${descField}
+    formBody = `${clientField}${svcField}${descField}${jobCardField(r)}
       <details class="more" id="more"><summary>More details <span class="small muted" id="moreSum"></span></summary>
         <div class="morebody">${dateStatus}${locTime}${techField}${notesField}</div></details>
       ${clientDatalist()}
@@ -2188,11 +2625,11 @@ function jobForm(v, id, q){
       ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
       ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
       ${boss ? `<div class="field"><label>Who is doing it</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${assigned.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>` : ''}
-      <div id="doneBox">${descField}${techField}</div>
+      <div id="doneBox">${descField}${jobCardField(r)}${techField}</div>
       ${notesField}
       ${clientDatalist()}
       ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave">${j ? 'Save' : 'Book job'}</button></div>` : ''}
-      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}</div>` : ''}
+      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${j.jobCardNo ? `<a class="btn" href="#/jobcard/${j.id}">Job card ${esc(j.jobCardNo)}</a>` : ''}${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}</div>` : ''}
       ${j && boss ? '<div class="btnrow mt"><button class="btn danger" id="jDel">Delete</button></div>' : ''}
       ${j ? `<p class="small muted mt">${isBooked(j) ? 'Booked' : 'Logged'} by ${esc(j.createdByName)} on ${esc(fmtDate((j.createdAt||'').slice(0,10)))}${j.assignedNames ? ' · given to ' + esc(j.assignedNames) : ''}${j.doneAt ? ' · finished ' + esc(fmtDate(j.doneAt.slice(0,10))) : ''}</p>` : ''}`;
   }
@@ -2209,6 +2646,7 @@ function jobForm(v, id, q){
     <div class="card">${formBody}</div>`;
 
   wireJobHelpers();
+  const card = wireJobCard();
   const sync = () => {
     const pl = PLANNED(val('jStatus'));
     if($('#doneBox')) $('#doneBox').style.display = pl && !boss ? 'none' : '';
@@ -2220,11 +2658,12 @@ function jobForm(v, id, q){
   if(q.finish === '1') setTimeout(() => $('#jDesc') && $('#jDesc').focus(), 50);
   if($('#jStart')) $('#jStart').onclick = e => busy(e.currentTarget, 'Starting…', async () => { const res = await quickJob(j, { status:'In progress' }, 'Job started. Good luck!'); if(res.ok) render(); });
   const save = (btn, again) => busy(btn, 'Saving…', async () => {
+    if(card.needsName()){ $('#sigName').focus(); return toast('Type the name of the person who signed.', true); }
     const rec = { id: j && j.id, date: val('jDate'), status: val('jStatus'), client: val('jClient'), location: val('jLoc'), time: val('jTime'), service: val('jService'),
       task: $('#jTask') ? val('jTask') : r.task, contact: $('#jContact') ? val('jContact') : r.contact,
       assignedTo: boss && $('.whobox') ? $$('.whobox input:checked').map(x => x.value) : assigned,
       description: val('jDesc'), technicians: val('jTech'), notes: val('jNotes') };
-    const res = await call('saveJob', { record: rec });
+    const res = await call('saveJob', Object.assign({ record: rec }, card.payload()));
     if(!res.ok){ if(quick && /date|technician/i.test(res.message) && $('#more')) $('#more').open = true; return toast(res.message, true); }
     const pl = PLANNED(res.record.status);
     if(again){ UI.lastLog = { date: rec.date, technicians: rec.technicians }; toast('Saved. Next job.'); return go('#/jobs/new?n=' + Date.now()); }
@@ -2312,9 +2751,11 @@ function invoiceView(v, id){
         ${inv.type === 'Invoice' ? `<dt>Paid</dt><dd>${money(inv.paid)}</dd><dt>Balance</dt><dd>${money(inv.balance)}</dd>` : `<dt>Status</dt><dd>${esc(inv.status)}</dd>`}
         <dt>Made by</dt><dd>${esc(inv.createdByName)}</dd></dl>
         <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
-        ${emailedLine(inv.id)}
+        ${emailedLine(inv.id)}${reminderLine(inv.id)}
         <div class="btnrow mt">
           ${inv.type === 'Invoice' && inv.status !== 'Paid' && can('payments') ? `<a class="btn ghost" href="#/payments/new?inv=${encodeURIComponent(inv.number)}">Record payment</a>` : ''}
+          ${inv.type === 'Invoice' && inv.balance > 0.005 && isBoss() ? `<a class="btn ghost" href="#/email?kind=reminder&id=${inv.id}">Send payment reminder</a>` : ''}
+          ${inv.jobId && (state.data.Jobs.find(x => x.id === inv.jobId) || {}).jobCardNo ? `<a class="btn ghost" href="#/jobcard/${inv.jobId}">Job card</a>` : ''}
           ${inv.type === 'Quote' && !/^Converted/.test(inv.status) && can('invoices') ? `<a class="btn ghost" href="#/invoices/new?from=${inv.id}">Turn into invoice</a>` : ''}
           ${mineOrBoss ? `<a class="btn ghost" href="#/invoices/${inv.id}/edit">Edit</a>` : ''}
           <a class="btn ghost" href="#/invoices/new?copy=${inv.id}">Copy</a>
@@ -2665,7 +3106,7 @@ function certView(v, id){
   if(!c) return v.innerHTML = head('Certificate', '#/certificates') + '<div class="notice bad">Not found.</div>';
   const html = certDocHTML(c, state.settings), st = certStatus(c);
   v.innerHTML = head('Certificate ' + c.number, '#/certificates', `<span class="chip ${st.cls}">${esc(st.label)}</span>`) + `
-    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button>${isBoss() || c.createdBy === state.me.id ? `<a class="btn" href="#/email?kind=certificate&id=${c.id}">Email</a>` : ''}<button class="btn ghost" id="cPrint">Print</button>
+    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button>${isBoss() || c.createdBy === state.me.id ? `<a class="btn" href="#/email?kind=certificate&id=${c.id}">Email</a>` : ''}${isBoss() ? `<a class="btn ghost" href="#/email?kind=renewal&id=${c.id}">Renewal email</a>` : ''}<button class="btn ghost" id="cPrint">Print</button>
       ${isBoss() || c.createdBy === state.me.id ? `<a class="btn ghost" href="#/certificates/${c.id}/edit">Edit</a>` : ''}
       <a class="btn ghost" href="#/certificates/new?renew=${c.id}">Renew</a>${isBoss() ? '<button class="btn danger" id="cDel">Delete</button>' : ''}</div></div>
     <div class="mt">${docFrame(html)}</div>`;
@@ -2857,6 +3298,7 @@ route('settings', (v) => {
   if(!isBoss()) return go('#/home');
   const s = state.settings;
   const F = (k, l, o) => fInput('st_' + k, l, s[k], o);
+  const sel = (k, l, opts) => `<div class="field"><label for="st_${k}">${esc(l)}</label><select id="st_${k}">${opts.map(([v, t]) => opt(v, s[k], t)).join('')}</select></div>`;
   const A = (k, l, o) => fArea('st_' + k, l, s[k], o);
   v.innerHTML = head('Settings') + `
     <div class="cols2">
@@ -2868,11 +3310,46 @@ route('settings', (v) => {
         ${F('emailSubject','Subject')}${A('emailBody','Message',{ rows:6 })}
         <p class="small muted" style="margin-top:-4px">These fill in by themselves: {greeting} (Morning, Afternoon or Evening), {client}, {location} (the branch), {doc} (invoice, quote, certificate or statement), {number}, {job} (the first item, like "proover"), {extras} (adds "and job card attached" when you attach one) and {sender} (whoever is sending).</p>
         ${F('emailCc','Always CC (optional)',{ type:'email', ph:'e.g. the boss\'s own email' })}${F('emailReplyTo','Replies go to (optional)',{ type:'email', hint:'Leave empty for replies to go to the BMES Gmail.' })}</div>` : ''}
+      ${s.summaryOn != null ? `<div class="card" style="grid-column:1/-1"><h2>Automatic emails</h2>
+        <div class="section" style="margin-top:4px">Morning summary for the boss</div>
+        <div class="grid g3">${sel('summaryOn','Send it',[['yes','Yes, every morning'],['no','No']])}${F('summaryTo','Send it to',{ type:'email', ph:'Leave empty for the BMES Gmail' })}${sel('summaryHour','At about',[5,6,7,8,9,10].map(h => [String(h), (h < 10 ? '0' : '') + h + ':00']))}</div>
+        <div class="section">Payment reminders to clients</div>
+        <div class="grid g3">${sel('autoRemind','Send them automatically',[['no','No, only when I tap the button'],['yes','Yes']])}${F('remindAfterDays','When an invoice is older than (days)',{ type:'number' })}${sel('remindWeekday','On',[['daily','Any day'],['1','Mondays'],['2','Tuesdays'],['3','Wednesdays'],['4','Thursdays'],['5','Fridays']])}</div>
+        ${F('remindEveryDays','At most once every (days) per invoice',{ type:'number' })}
+        ${F('reminderSubject','Reminder subject')}${A('reminderBody','Reminder message',{ rows:9 })}
+        <p class="small muted" style="margin-top:-4px">{invoices} lists the unpaid invoices, {total} is what is owed, {bank} adds your banking details. One email goes to each company branch, only to the address the app has used for that branch before.</p>
+        <div class="section">Certificate renewal emails to clients</div>
+        <div class="grid g2">${sel('autoRenewal','Send them automatically',[['no','No, only when I tap the button'],['yes','Yes']])}${F('renewalDaysBefore','Days before the certificate ends',{ type:'number' })}</div>
+        ${F('renewalSubject','Renewal subject')}${A('renewalBody','Renewal message',{ rows:5 })}
+        <p class="small muted" style="margin-top:-4px">{service} is the type of certificate, {validTo} the end date, {number} the certificate number. Each certificate gets one renewal email.</p>
+        <div class="btnrow mt"><button class="btn ghost" data-auto="preview">Check what would be sent</button><button class="btn ghost" data-auto="summary">Send me the summary now</button><button class="btn ghost" data-auto="reminders">Send due reminders now</button><button class="btn ghost" data-auto="renewals">Send due renewals now</button></div>
+        <div id="autoOut" class="mt"></div></div>` : ''}
       <div class="card"><h2>Certificate defaults</h2>${F('certTitle','Title')}${F('certSubtitle','Type of certification')}${F('certEngaged','Engaged for')}${A('certRegs','Regulations line',{ rows:3 })}${A('certDesc','Description of work',{ rows:3 })}${F('certValidMonths','Valid for (months)',{ type:'number' })}</div>
     </div>
     <div class="btnrow mt"><button class="btn orange" id="stSave">Save settings</button></div>`;
+  const collect = () => { const out = {}; Object.keys(Core.DEFAULT_SETTINGS).forEach(k => { const el = document.getElementById('st_' + k); if(el) out[k] = el.value; }); return out; };
+  $$('[data-auto]').forEach(b => b.onclick = e => busy(e.currentTarget, 'Working…', async () => {
+    const what = b.dataset.auto, box = $('#autoOut');
+    if(what !== 'preview' && !confirm(what === 'summary' ? 'Send the summary email now?' : 'Send these emails to clients now?')) return;
+    const sv = await call('saveSettings', { settings: collect() });
+    if(!sv.ok) return toast(sv.message, true);
+    const r = await call('automation', { what });
+    if(!r.ok) return toast(r.message, true);
+    const li = x => `<li>${x}</li>`;
+    if(what === 'preview'){
+      box.innerHTML = `<div class="notice"><b>The morning summary goes to:</b> ${esc(r.summaryTo || 'nobody yet')}<br><br>
+        <b>Payment reminders due now:</b>${r.reminders.send.length ? `<ul>${r.reminders.send.map(g => li(`${esc(g.client)} ${esc(g.location)}: ${money(g.total)} on ${g.invoices.length} invoice${g.invoices.length === 1 ? '' : 's'}, to ${esc(g.to)}`)).join('')}</ul>` : ' none'}
+        ${r.reminders.noEmail.length ? `<br><b>Overdue but no email address known</b> (email them an invoice once from the app):<ul>${r.reminders.noEmail.map(g => li(`${esc(g.client)} ${esc(g.location)}: ${money(g.total)}`)).join('')}</ul>` : ''}
+        <br><b>Renewal emails due now:</b>${r.renewals.send.length ? `<ul>${r.renewals.send.map(c => li(`${esc(c.client)}, ${esc(c.service)} certificate ends ${esc(fmtDate(c.validTo))}, to ${esc(c.to)}`)).join('')}</ul>` : ' none'}
+        ${r.renewals.noEmail.length ? `<br><b>Renewal due but no email address known:</b><ul>${r.renewals.noEmail.map(c => li(esc(c.client))).join('')}</ul>` : ''}</div>`;
+    } else if(what === 'summary'){ box.innerHTML = `<div class="notice good">Summary sent to ${esc(r.sentTo)}.</div>`; }
+    else {
+      const sent = r.result.sent.filter(x => !x.error), bad = r.result.sent.filter(x => x.error);
+      box.innerHTML = `<div class="notice ${sent.length ? 'good' : ''}">${sent.length ? 'Sent ' + sent.length + ' email' + (sent.length === 1 ? '' : 's') + '.' : 'Nothing was due.'}${bad.length ? '<br>' + bad.map(x => esc(x.client + ': ' + x.error)).join('<br>') : ''}${r.result.noEmail.length ? '<br>No email address for: ' + r.result.noEmail.map(x => esc(x.client + (x.location ? ' ' + x.location : ''))).join(', ') : ''}</div>`;
+    }
+  }));
   $('#stSave').onclick = e => busy(e.currentTarget, 'Saving…', async () => {
-    const out = {}; Object.keys(Core.DEFAULT_SETTINGS).forEach(k => { const el = document.getElementById('st_' + k); if(el) out[k] = el.value; });
+    const out = collect();
     const res = await call('saveSettings', { settings: out });
     if(!res.ok) return toast(res.message, true);
     toast('Settings saved.');

@@ -409,6 +409,25 @@ table.inv-table tr.cat-row td{background:#eef2f8;font-weight:700;text-align:cent
 
 #pdfStage{position:fixed;top:0;left:-99999px}
 
+.btn.wa{background:#25D366;border-color:#25D366;color:#fff}
+.btn.wa svg{stroke:#fff}
+.tag.urgent{background:#FDE7E7;color:#B42318;font-weight:800}
+.item.urgent{border-left:4px solid #B42318;padding-left:10px}
+.stars{color:#E0A93B;letter-spacing:1px;font-weight:800}
+.btn.red{background:#B42318;border-color:#B42318;color:#fff}.btn.red svg{stroke:#fff}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:2px;background:#eef1f5;color:#0A1F44;font-weight:700}
+.ratepage{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#0A1F44}
+.ratecard{background:#fff;border-radius:18px;padding:28px 22px;max-width:420px;width:100%;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.ratecard h1{font-size:24px;margin:14px 0 8px;color:#0A1F44}
+.ratecard textarea{width:100%;margin:14px 0;border:1.5px solid #d9dde3;border-radius:12px;padding:10px;font:inherit;box-sizing:border-box}
+.starrow{display:flex;justify-content:center;gap:6px;margin-top:10px}
+.starrow button{font-size:44px;line-height:1;background:none;border:0;color:#d9dde3;cursor:pointer;min-width:48px;min-height:48px}
+.starrow button.on{color:#E0A93B}
+.urgentbox{background:#fff7f6;border:1px solid #f3d3cf;border-radius:12px;padding:6px 10px}
+.urgentbox label.check{text-transform:none;letter-spacing:0;font-size:15px;font-weight:500;color:var(--ink,#0A1F44);display:flex;align-items:flex-start;gap:10px;margin:8px 0;line-height:1.35}
+.urgentbox label.check input{margin-top:2px;flex:none;width:20px;height:20px}
+.urgentbox label.check b{color:#B42318}
+
 </style>
 </head>
 <body>
@@ -457,13 +476,14 @@ var CORE_VERSION = 1;
 
 var TABLES = {
   Users: ['id','name','pinHash','salt','role','perms','active','createdAt'],
-  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt','photos','signature','signedBy','signedAt','jobCardNo'],
+  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt','photos','signature','signedBy','signedAt','jobCardNo','priority','afterHours','contractId','rating','ratingComment','ratedAt'],
   Invoices: ['id','type','number','date','client','address','vatReg','orderNo','preparedBy','items','discount','vatOn','vatRate','subtotal','vat','total','notes','jobId','quoteRef','status','createdBy','createdByName','createdAt','updatedAt','location'],
   Payments: ['id','date','invoiceNo','client','amount','method','reference','notes','createdBy','createdByName','createdAt','updatedAt'],
   Expenses: ['id','date','category','description','supplier','amount','method','jobRef','receiptUrl','createdBy','createdByName','createdAt','updatedAt'],
   Certificates: ['id','number','issueDate','client','title','subtitle','engaged','serviceDate','regs','desc','validFrom','validTo','technician','techRole','createdBy','createdByName','createdAt','updatedAt'],
   Settings: ['key','value'],
-  EmailLog: ['id','at','kind','docId','docNumber','client','location','to','cc','subject','attachments','sentBy','sentByName']
+  EmailLog: ['id','at','kind','docId','docNumber','client','location','to','cc','subject','attachments','sentBy','sentByName'],
+  Contracts: ['id','client','location','service','task','every','unit','nextDue','time','assignedTo','assignedNames','contact','active','notes','lastBooked','createdBy','createdByName','createdAt','updatedAt']
 };
 
 // Things a staff member can be allowed to do. The boss can do everything.
@@ -517,6 +537,19 @@ var DEFAULT_SETTINGS = {
   autoRenewal: 'no',
   renewalDaysBefore: '30',
   renewalSubject: 'BMES {service} renewal {client}',
+  contractBookDays: '7',
+  contractNotifyClient: 'no',
+  contractSubject: 'BMES {service} visit booked {client}',
+  contractBody: '{greeting} good team {client} {location}, this is to let you know your regular {service} is booked for {date}{time}. If that day does not suit you, just reply and we will move it.\n\nKind regards,\n{sender}',
+  urgentNotify: 'yes',
+  urgentTo: '',
+  calloutFee: '0',
+  afterHoursFee: '0',
+  workStart: '07:30',
+  workEnd: '17:00',
+  ratingOn: 'yes',
+  ratingMessage: 'Hi {client}, thank you for choosing BMES. How did we do on the {service} job on {date}? It takes 10 seconds to rate us: {link}',
+  mailFinderUrl: '',
   renewalBody: '{greeting} good team {client}, your {service} certificate ({number}) is valid until {validTo}. To stay compliant we would like to book your next service before then. Please reply with a day and time that suits you.\n\nKind regards,\n{sender}'
 };
 
@@ -700,7 +733,7 @@ function bootstrap(me, S){
   var log = S.read('EmailLog').sort(function(a, b){ return str(a.at).localeCompare(str(b.at)); });
   log.forEach(function(e){ if(e.client) addClient(e.client, e.location, '', '', e.to); });
   var out = { me: me, settings: settings, data: data, clients: Object.keys(clients).sort().map(function(k){ return clients[k]; }), version: CORE_VERSION };
-  if(me.role === 'boss') out.users = S.read('Users').map(publicUser);
+  if(me.role === 'boss'){ out.users = S.read('Users').map(publicUser); out.contracts = plain(S.read('Contracts')); out.mailFinder = { url: !!str(settings.mailFinderUrl), code: !!S.getProp('MAILFINDER_SECRET') }; }
   out.emailLog = plain(me.role === 'boss' ? log : log.filter(function(e){ return e.sentBy === me.id; })).slice(-300);
   if(can(me, 'invoices')) out.priceBook = priceBook(allInvoices);
   return out;
@@ -758,7 +791,11 @@ function saveJob(req, me, S){
     technicians: planned ? names.join(', ') : (str(j.technicians, 200) || names.join(', ') || me.name),
     status: ex && ex.invoiceNo ? 'Invoiced' : status, invoiceNo: ex ? ex.invoiceNo : '', notes: str(j.notes, 1000),
     assignedTo: assigned.join(','), assignedNames: names.join(', '), time: time, contact: str(j.contact, 120),
-    doneAt: planned ? '' : ((ex && ex.doneAt) || S.now())
+    doneAt: planned ? '' : ((ex && ex.doneAt) || S.now()),
+    priority: j.priority === undefined ? (ex ? str(ex.priority) : '') : (j.priority === 'urgent' ? 'urgent' : ''),
+    afterHours: j.afterHours === undefined ? (ex ? str(ex.afterHours) : '') : (j.afterHours === 'yes' || j.afterHours === true ? 'yes' : ''),
+    contractId: ex ? str(ex.contractId) : '',
+    rating: ex ? str(ex.rating) : '', ratingComment: ex ? str(ex.ratingComment) : '', ratedAt: ex ? str(ex.ratedAt) : ''
   };
   if(planned && !rec.task) throw UserError('Say what needs doing on this job.');
   // job card: photos and the client's signature
@@ -785,8 +822,25 @@ function saveJob(req, me, S){
       writeSetting(S, 'nextJobCardNo', n + 1);
       rec.jobCardNo = jobCardLabel(n);
     }
-    return upsert(S, 'Jobs', stamp(rec, me, S, ex), ex);
+    var saved = upsert(S, 'Jobs', stamp(rec, me, S, ex), ex);
+    var newlyUrgent = rec.priority === 'urgent' && !(ex && ex.priority === 'urgent');
+    if(newlyUrgent) try { notifyUrgent(S, saved, me); } catch(e){}
+    return saved;
   });
+}
+// an emergency call-out: email the boss straight away (the Gmail app on the phone buzzes)
+function notifyUrgent(S, j, me){
+  var s = readSettings(S);
+  if(s.urgentNotify === 'no') return;
+  var to = emailList(s.urgentTo).filter(function(e){ return EMAIL_RE.test(e); });
+  to = to.length ? to.join(',') : summaryRecipient(S);
+  if(!to) return;
+  var url = str(s.appUrl, 300);
+  var body = 'URGENT CALL-OUT logged by ' + me.name + '\n\nClient: ' + j.client + (j.location ? ' (' + j.location + ')' : '') +
+    '\nWhat is wrong: ' + (j.task || j.description || '') + (j.contact ? '\nContact at the site: ' + j.contact : '') +
+    '\nDate: ' + niceDate(j.date) + (j.time ? ' ' + j.time : '') + (j.afterHours === 'yes' ? ' (after hours)' : '') +
+    '\nGiven to: ' + (j.assignedNames || 'nobody yet') + (url ? '\n\nOpen the app: ' + url : '');
+  S.sendMail({ to: to, cc: '', subject: 'URGENT: breakdown at ' + j.client + (j.location ? ' ' + j.location : ''), body: body, name: 'BMES app', replyTo: '', attachments: [], count: emailList(to).length });
 }
 function jobCardLabel(n){ return 'e-' + ('000' + n).slice(-4); }
 // Gives every finished job a job card number and changes old JC-0001 style numbers to e-0001.
@@ -937,7 +991,7 @@ function saveCertificate(req, me, S){
 function deleteRecord(req, me, S){
   mustBoss(me);
   var t = str(req.table);
-  if(['Jobs','Invoices','Payments','Expenses','Certificates'].indexOf(t) < 0) throw UserError('Cannot delete that.');
+  if(['Jobs','Invoices','Payments','Expenses','Certificates','Contracts'].indexOf(t) < 0) throw UserError('Cannot delete that.');
   var row = findById(S, t, req.id);
   if(!row) throw UserError('Already deleted.');
   S.remove(t, 'id', row.id);
@@ -1210,6 +1264,20 @@ function buildSummary(S, clock, extra){
   if(!certs.length) line('None ending in the next 30 days.');
   certs.slice(0, 10).forEach(function(x){ line('  ' + x.c.client + ' (' + x.c.subtitle + '): ' + (x.left < 0 ? 'ended ' + (-x.left) + ' days ago' : 'ends ' + niceDate(x.c.validTo) + ', in ' + x.left + ' days')); });
 
+  var urgentOpen = jobs.filter(function(j){ return j.priority === 'urgent' && planned(j); });
+  if(urgentOpen.length){
+    sec('Urgent call-outs still open');
+    urgentOpen.slice(0, 10).forEach(function(j){ line('  ' + niceDate(j.date) + '  ' + j.client + (j.location ? ' (' + j.location + ')' : '') + ': ' + (j.task || '') + ' (' + (j.assignedNames || 'not assigned') + ')', '<b style="color:#b42318">' + escH(niceDate(j.date)) + '</b> &nbsp;' + escH(j.client) + (j.location ? ' (' + escH(j.location) + ')' : '') + ': ' + escH(j.task || '') + ' (' + escH(j.assignedNames || 'not assigned') + ')'); });
+  }
+  var rated = jobs.filter(function(j){ return j.rating && str(j.ratedAt).slice(0, 10) === yday; });
+  if(rated.length){
+    sec('Client ratings yesterday');
+    rated.forEach(function(j){ line('  ' + j.client + ': ' + j.rating + ' out of 5 for ' + (j.technicians || 'the team') + (j.ratingComment ? ' ("' + j.ratingComment + '")' : '')); });
+  }
+  if(extra && extra.contracts && extra.contracts.length){
+    sec('Booked from contracts this morning');
+    extra.contracts.forEach(function(b){ line('  ' + niceDate(b.date) + '  ' + b.client + (b.location ? ' (' + b.location + ')' : '') + ': ' + b.service + ' (' + (b.to || 'not assigned') + ')' + (b.emailed ? ', client told by email' : '') + (b.error ? ', email failed: ' + b.error : '')); });
+  }
   if(extra && (extra.reminders || extra.renewals)){
     sec('Sent automatically this morning');
     if(extra.reminders){ extra.reminders.sent.forEach(function(r){ line(r.error ? 'Could not remind ' + r.client + ': ' + r.error : 'Payment reminder to ' + r.client + (r.location ? ' ' + r.location : '') + ' for ' + pula(r.total)); });
@@ -1238,6 +1306,7 @@ function runScheduled(S, clock){
   var weekdayOk = s.remindWeekday === 'daily' || clock.weekday === num(s.remindWeekday);
   if(s.autoRemind === 'yes' && weekdayOk && S.getProp('lastRemind') !== clock.today){ S.setProp('lastRemind', clock.today); extra.reminders = runReminders(S, clock, false); done.push('reminders'); }
   if(s.autoRenewal === 'yes' && S.getProp('lastRenewal') !== clock.today){ S.setProp('lastRenewal', clock.today); extra.renewals = runRenewals(S, clock); done.push('renewals'); }
+  if(S.getProp('lastContracts') !== clock.today){ S.setProp('lastContracts', clock.today); extra.contracts = bookContracts(S, clock); done.push('contracts'); }
   if(s.summaryOn !== 'no' && S.getProp('lastSummary') !== clock.today){ S.setProp('lastSummary', clock.today); sendSummary(S, clock, extra); done.push('summary'); }
   return done;
 }
@@ -1252,12 +1321,200 @@ function automationAction(req, me, S){
   if(what === 'summary') return ok({ sentTo: sendSummary(S, clock, null) });
   if(what === 'reminders') return ok({ result: runReminders(S, clock, false) });
   if(what === 'renewals') return ok({ result: runRenewals(S, clock) });
+  if(what === 'contracts') return ok({ result: bookContracts(S, clock) });
   throw UserError('Unknown request.');
+}
+
+
+// ---------- service contracts that book themselves ----------
+function addMonthsISO(iso, n){
+  var p = iso.split('-').map(Number), y = p[0], m = p[1] - 1 + n, d = p[2];
+  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+  var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + Math.min(d, last)).slice(-2);
+}
+function nextVisit(c, from){ var n = Math.max(1, Math.round(num(c.every)) || 1); return c.unit === 'weeks' ? addDaysISO(from, 7 * n) : addMonthsISO(from, n); }
+function saveContract(req, me, S){
+  mustBoss(me);
+  var c = req.record || {}, ex = c.id ? findById(S, 'Contracts', c.id) : null;
+  if(c.id && !ex) throw UserError('That contract no longer exists.');
+  var users = S.read('Users');
+  var want = Array.isArray(c.assignedTo) ? c.assignedTo : str(c.assignedTo).split(',');
+  var assigned = want.filter(function(id, i){ return id && want.indexOf(id) === i && users.some(function(u){ return u.id === id; }); });
+  var every = Math.round(num(c.every));
+  if(every < 1 || every > 24) throw UserError('How often should be between 1 and 24.');
+  var time = str(c.time, 5); if(time && !/^\d{2}:\d{2}$/.test(time)) throw UserError('Time should look like 08:30.');
+  var rec = { client: need(c.client, 'Client'), location: str(c.location, 200), service: need(c.service, 'Type of work'), task: need(c.task, 'What needs doing'),
+    every: String(every), unit: c.unit === 'weeks' ? 'weeks' : 'months', nextDue: needDate(c.nextDue, 'Next visit'), time: time,
+    assignedTo: assigned.join(','), assignedNames: assigned.map(function(id){ return users.filter(function(u){ return u.id === id; })[0].name; }).join(', '),
+    contact: str(c.contact, 120), active: c.active === 'no' || c.active === false ? 'no' : 'yes', notes: str(c.notes, 1000), lastBooked: ex ? str(ex.lastBooked) : '' };
+  var saved = S.lock(function(){ return upsert(S, 'Contracts', stamp(rec, me, S, ex), ex); });
+  try { bookContracts(S, S.clock()); } catch(e){}
+  return findById(S, 'Contracts', saved.id) || saved;
+}
+// books the next visit of every active contract that falls within the next few days
+function bookContracts(S, clock){
+  var s = readSettings(S), ahead = Math.max(0, Math.min(60, num(s.contractBookDays) || 7)), until = addDaysISO(clock.today, ahead), booked = [];
+  var book = emailBook(S), sender = bossName(S);
+  S.lock(function(){
+    var jobs = S.read('Jobs');
+    S.read('Contracts').forEach(function(c){
+      if(c.active === 'no' || !isDate(c.nextDue)) return;
+      var due = c.nextDue, rounds = 0, changed = false;
+      while(due <= until && rounds < 6){
+        rounds++;
+        var already = jobs.some(function(j){ return j.contractId === c.id && j.date === due; });
+        if(!already && due >= addDaysISO(clock.today, -3)){
+          var j = { id: S.uuid(), date: due, client: c.client, location: c.location, service: c.service, description: '', technicians: c.assignedNames, status: 'Scheduled', invoiceNo: '', notes: c.notes,
+            createdBy: 'auto', createdByName: 'Contract', createdAt: S.now(), updatedAt: S.now(), assignedTo: c.assignedTo, assignedNames: c.assignedNames, time: c.time, task: c.task, contact: c.contact,
+            doneAt: '', photos: '', signature: '', signedBy: '', signedAt: '', jobCardNo: '', priority: '', afterHours: '', contractId: c.id, rating: '', ratingComment: '', ratedAt: '' };
+          S.insert('Jobs', j); jobs.push(j);
+          booked.push({ client: c.client, location: c.location, service: c.service, date: due, to: c.assignedNames, contract: c, job: j });
+        }
+        due = nextVisit(c, due); changed = true;
+      }
+      if(changed){ var r = {}; TABLES.Contracts.forEach(function(h){ r[h] = c[h]; }); r.nextDue = due; r.lastBooked = clock.today; S.update('Contracts', 'id', c.id, r); }
+    });
+  });
+  // optionally tell the client their visit is booked
+  if(s.contractNotifyClient === 'yes'){
+    booked.forEach(function(b){
+      var to = book(b.client, b.location, true); if(!to) { b.noEmail = true; return; }
+      var v = { greeting: greetingFor(clock.hour), client: b.client, location: b.location, service: lc(b.service), date: niceDate(b.date), time: b.contract.time ? ' at ' + b.contract.time : '', sender: sender };
+      try {
+        S.sendMail({ to: emailList(to).join(','), cc: '', subject: fillTpl(s.contractSubject, v), body: fillTpl(s.contractBody, v), name: 'BMES', replyTo: EMAIL_RE.test(str(s.emailReplyTo)) ? str(s.emailReplyTo) : '', attachments: [], count: emailList(to).length });
+        S.insert('EmailLog', { id: S.uuid(), at: S.now(), kind: 'contract', docId: b.job.id, docNumber: '', client: b.client, location: b.location, to: to, cc: '', subject: fillTpl(s.contractSubject, v), attachments: '', sentBy: 'auto', sentByName: 'Automatic' });
+        b.emailed = to;
+      } catch(e){ b.error = String(e.message || e); }
+    });
+  }
+  return booked.map(function(b){ return { client: b.client, location: b.location, service: b.service, date: b.date, to: b.to, emailed: b.emailed || '', noEmail: !!b.noEmail, error: b.error || '' }; });
+}
+
+// ---------- client ratings ----------
+function rateToken(S, jobId){ return jobId + '.' + hmacHex(secret(S), 'rate:' + jobId).slice(0, 20); }
+function jobFromRateToken(S, t){
+  var p = str(t, 200).split('.'); if(p.length !== 2) return null;
+  if(rateToken(S, p[0]) !== p[0] + '.' + p[1]) return null;
+  return findById(S, 'Jobs', p[0]);
+}
+function rateLink(req, me, S){
+  var j = findById(S, 'Jobs', req.id);
+  if(!j) throw UserError('That job no longer exists.');
+  if(me.role !== 'boss' && j.createdBy !== me.id && str(j.assignedTo).split(',').indexOf(me.id) < 0) throw UserError('You can only ask for ratings on your own jobs.');
+  var s = readSettings(S), base = str(s.appUrl, 300) || '';
+  var link = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'rate=' + encodeURIComponent(rateToken(S, j.id));
+  var msg = fillTpl(s.ratingMessage, { client: j.client, service: lc(j.service || 'work'), date: niceDate(j.date), link: link });
+  return ok({ link: link, message: msg });
+}
+function rateInfo(req, S){
+  var j = jobFromRateToken(S, req.t);
+  if(!j) throw UserError('This rating link is not valid. Ask BMES for a new one.');
+  var s = readSettings(S);
+  return ok({ client: j.client, location: j.location, service: j.service, date: j.date, technicians: j.technicians, rating: num(j.rating) || 0, company: s.companyName, phone: s.phone });
+}
+function rateJob(req, S){
+  var j = jobFromRateToken(S, req.t);
+  if(!j) throw UserError('This rating link is not valid. Ask BMES for a new one.');
+  var stars = Math.round(num(req.stars));
+  if(stars < 1 || stars > 5) throw UserError('Choose from 1 to 5 stars.');
+  S.lock(function(){
+    var row = findById(S, 'Jobs', j.id), r = {}; TABLES.Jobs.forEach(function(h){ r[h] = row[h]; });
+    r.rating = String(stars); r.ratingComment = str(req.comment, 500); r.ratedAt = S.now();
+    S.update('Jobs', 'id', j.id, r);
+  });
+  if(stars <= 3) try {
+    var to = summaryRecipient(S);
+    if(to) S.sendMail({ to: to, cc: '', subject: 'BMES rating: ' + stars + ' star' + (stars === 1 ? '' : 's') + ' from ' + j.client, body: j.client + (j.location ? ' (' + j.location + ')' : '') + ' gave ' + stars + ' out of 5 for the ' + (j.service || 'job') + ' on ' + niceDate(j.date) + ' by ' + (j.technicians || 'the team') + '.' + (req.comment ? '\n\nTheir comment: ' + str(req.comment, 500) : ''), name: 'BMES app', replyTo: '', attachments: [], count: 1 });
+  } catch(e){}
+  return ok({ thanks: true });
+}
+
+// ---------- searching a second Gmail (the boss's own) through a small script on that account ----------
+function mailFinderSetup(req, me, S){
+  mustBoss(me);
+  var code = S.getProp('MAILFINDER_SECRET');
+  if(!code || req.renew){ code = (S.uuid() + S.uuid()).slice(0, 40); S.setProp('MAILFINDER_SECRET', code); }
+  if(req.url !== undefined){
+    var url = str(req.url, 300);
+    if(url && !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)) throw UserError('Paste the Web app URL from the other Apps Script. It starts with https://script.google.com/macros/s/ and ends with /exec.');
+    S.lock(function(){ writeSetting(S, 'mailFinderUrl', url); });
+  }
+  var res = ok({ code: code, url: readSettings(S).mailFinderUrl });
+  if(req.test && res.url){
+    try { var t = callMailFinder(S, ['"BMES" newer_than:1y'], 3); res.test = { ok: true, owner: t.owner, found: t.lists.reduce(function(n, l){ return n + (l || []).length; }, 0) }; }
+    catch(e){ res.test = { ok: false, message: String(e.message || e) }; }
+  }
+  return res;
+}
+function callMailFinder(S, queries, max){
+  var url = readSettings(S).mailFinderUrl, code = S.getProp('MAILFINDER_SECRET');
+  if(!url || !code || !S.fetchJson) return null;
+  var ts = String(Date.now()), q = JSON.stringify(queries);
+  var r = S.fetchJson(url, { ts: ts, q: q, max: max, sig: hmacHex(code, ts + '|' + q) });
+  if(!r || !r.ok) throw UserError('The search in the second Gmail did not work' + (r && r.message ? ': ' + r.message : '.'));
+  return { owner: str(r.owner).toLowerCase(), lists: Array.isArray(r.results) ? r.results : [] };
 }
 
 // ---------- the single entry point ----------
 var WRITE_ACTIONS = { saveJob:saveJob, saveInvoice:saveInvoice, savePayment:savePayment, saveExpense:saveExpense,
-  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, deleteUser:deleteUser, changePin:changePin, saveSettings:saveSettings, sendEmail:sendEmail };
+  saveCertificate:saveCertificate, deleteRecord:deleteRecord, saveUser:saveUser, deleteUser:deleteUser, changePin:changePin, saveSettings:saveSettings, sendEmail:sendEmail, saveContract:saveContract };
+
+
+// ---------- find a client's email addresses in the BMES Gmail ----------
+// Searches the mailbox the app runs on for messages that mention the client (and branch),
+// and returns only the addresses found, most used first. Message contents are never sent to the phone.
+function parseAddresses(text){
+  var out = [], re = /(?:"?([^"<>,]*?)"?\s*<([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>)|([A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, m;
+  text = str(text);
+  while((m = re.exec(text))){ out.push({ name: str(m[1]).trim(), email: str(m[2] || m[3]).trim().toLowerCase() }); }
+  return out;
+}
+function findEmails(req, me, S){
+  if(!(can(me, 'invoices') || can(me, 'certificates'))) throw UserError('Only people who send invoices or certificates can search the mailbox.');
+  var client = str(req.client).replace(/["\\]/g, ' ').trim(), loc = str(req.location).replace(/["\\]/g, ' ').trim();
+  if(client.length < 2) throw UserError('Type the client name first.');
+  if(!S.searchMail) throw UserError('Searching Gmail is not available here.');
+  var key = 'fm:' + (client + '|' + loc).toLowerCase();
+  var hit = S.cacheGet(key); if(hit) return JSON.parse(hit);
+  var s = readSettings(S), own = {};
+  [S.ownerEmail && S.ownerEmail(), s.email, s.emailReplyTo, s.emailCc, s.summaryTo].forEach(function(x){ parseAddresses(x).forEach(function(a){ own[a.email] = 1; }); });
+  var junk = /(no-?reply|do-?not-?reply|mailer-daemon|postmaster|notification|newsletter|bounce|@.*\.(google|facebook|linkedin)\.com$|@google\.com$)/i;
+  var found = {};
+  function take(msgs, weight){
+    msgs.forEach(function(m){
+      [m.from, m.to, m.cc].forEach(function(field){
+        parseAddresses(field).forEach(function(a){
+          if(own[a.email] || junk.test(a.email)) return;
+          var f = found[a.email] || (found[a.email] = { email: a.email, name: '', score: 0, count: 0, last: '' });
+          if(a.name && !f.name && a.name.indexOf('@') < 0) f.name = a.name;
+          f.score += weight; f.count++;
+          if(m.date > f.last) f.last = m.date;
+        });
+      });
+    });
+  }
+  var qLoc = '"' + client + '" "' + loc + '" newer_than:3y', qAll = '"' + client + '" newer_than:3y';
+  if(loc) take(S.searchMail(qLoc, 25), 3);
+  take(S.searchMail(qAll, 40), 1);
+  // the boss's own Gmail too, through the mail finder script on that account
+  var second = '';
+  try {
+    var r2 = callMailFinder(S, loc ? [qLoc, qAll] : [qAll], 40);
+    if(r2){
+      own[r2.owner] = 1; second = r2.owner;
+      Object.keys(found).forEach(function(k){ if(own[k]) delete found[k]; });
+      if(loc) take(r2.lists[0] || [], 3);
+      take(r2.lists[loc ? 1 : 0] || [], 1);
+    }
+  } catch(e){ second = 'error: ' + (e.message || e); }
+  var list = Object.keys(found).map(function(k){ return found[k]; })
+    .sort(function(a, b){ return b.score - a.score || b.last.localeCompare(a.last); }).slice(0, 8)
+    .map(function(f){ return { email: f.email, name: f.name, count: f.count, last: f.last.slice(0, 10) }; });
+  var res = ok({ results: list, searched: second && second.indexOf('error') !== 0 ? ['the BMES Gmail', second] : ['the BMES Gmail'], secondError: second.indexOf('error') === 0 ? second.slice(7) : '' });
+  try { S.cachePut(key, JSON.stringify(res), 600); } catch(e){}
+  return res;
+}
 
 function handle(req, S){
   try {
@@ -1265,11 +1522,16 @@ function handle(req, S){
     var a = req.action;
     if(a === 'ping') return ok({ version: CORE_VERSION });
     if(a === 'login') return login(req, S);
+    if(a === 'rateInfo') return rateInfo(req, S);
+    if(a === 'rate') return rateJob(req, S);
     var me = auth(req.token, S);
     if(!me) return fail('Please sign in again.', 'auth');
     if(a === 'bootstrap') return ok(bootstrap(me, S));
     if(a === 'lookupInvoice') return lookupInvoice(req, me, S);
     if(a === 'getJobImages') return getJobImages(req, me, S);
+    if(a === 'findEmails') return findEmails(req, me, S);
+    if(a === 'rateLink') return rateLink(req, me, S);
+    if(a === 'mailFinder') return mailFinderSetup(req, me, S);
     if(a === 'automation'){ var res = automationAction(req, me, S); S.flush && S.flush(); res.state = bootstrap(me, S); return res; }
     if(WRITE_ACTIONS[a]){
       var rec = WRITE_ACTIONS[a](req, me, S);
@@ -1311,6 +1573,10 @@ function createMemStore(db, persist){
     saveImage: function(name, mime, b64){ return 'data:' + mime + ';base64,' + b64; },
     readImage: function(id){ return id; },
     ownerEmail: function(){ return 'bmes.team26@gmail.com'; },
+    searchMail: function(q, max){
+      var words = (q.match(/"([^"]+)"/g) || []).map(function(w){ return w.replace(/"/g, '').toLowerCase(); });
+      return (db.mailbox || []).filter(function(m){ var t = (m.subject + ' ' + m.body + ' ' + m.from + ' ' + m.to).toLowerCase(); return words.every(function(w){ return t.indexOf(w) >= 0; }); }).slice(0, max || 30);
+    },
     clock: function(){ var d = new Date(); var p = function(n){ return ('0' + n).slice(-2); }; return { today: d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()), hour: d.getHours(), weekday: d.getDay() }; },
     sendMail: function(m){ db.sent = db.sent || []; db.sent.push({ to: m.to, cc: m.cc, subject: m.subject, body: m.body, html: !!m.html, name: m.name, replyTo: m.replyTo, files: m.attachments.map(function(a){ return a.name + ' (' + Math.round(a.data.length * 0.75 / 1024) + ' KB)'; }) }); persist && persist(db); return 100 - db.sent.length; }
   };
@@ -1333,6 +1599,14 @@ const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const nowHM = () => { const d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+// evening, early morning or a weekend counts as after hours (working hours are set in Settings)
+function isAfterHours(dateISO, hm){
+  const st = (state && state.settings) || {}, start = st.workStart || '07:30', end = st.workEnd || '17:00';
+  const wd = new Date(dateISO + 'T12:00:00').getDay();
+  if(wd === 0 || wd === 6) return true;
+  return !!hm && (hm < start || hm >= end);
+}
 const isoOf = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 const parseISO = s => { const [y,m,d] = String(s||'').split('-').map(Number); return new Date(y, (m||1)-1, d||1); };
 const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
@@ -1358,7 +1632,7 @@ function demoStore(){
   if(demoS) return demoS;
   let db = null;
   try { db = JSON.parse(store.get('bmes_demo_db') || 'null'); } catch(e){}
-  if(!db || db.v !== 4){ db = seedDemo(); }
+  if(!db || db.v !== 5){ db = seedDemo(); }
   demoS = Core.createMemStore(db, d => { try { store.set('bmes_demo_db', JSON.stringify(d)); } catch(e){} });
   try { Core.numberJobCards(demoS); demoS.flush && demoS.flush(); } catch(e){}
   store.set('bmes_demo_db', JSON.stringify(db));
@@ -1382,6 +1656,11 @@ async function busy(btn, label, fn){
 
 // ---------- icons ----------
 const ICONS = {
+  wa:'<path d="M3.5 20.5l1.2-4.1A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 8.5c.3 2.6 2.4 5 5 5.6l1.3-1.3 2 1-.4 1.7c-4.3.4-8.6-3.7-8.4-8l1.7-.5 1 2z"/>',
+  alert:'<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/>',
+  star:'<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.2L12 17.4 6.4 20.3l1.1-6.2L3 9.7l6.2-.9z"/>',
+  repeat:'<path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.7L4 15.5M4 20v-4.5h4.5"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   dash:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   jobs:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
@@ -1410,6 +1689,7 @@ const SECTIONS = [
   { key:'payments', label:'Payments', icon:'payments', show: () => can('payments') },
   { key:'expenses', label:'Expenses', icon:'expenses', show: () => can('expenses') },
   { key:'certificates', label:'Certificates', icon:'certificates', show: () => can('certificates') },
+  { key:'contracts', label:'Contracts', icon:'repeat', show: () => isBoss() },
   { key:'statements', label:'Statements', icon:'statements', show: () => isBoss() },
   { key:'team', label:'Team', icon:'team', show: () => isBoss() },
   { key:'settings', label:'Settings', icon:'settings', show: () => isBoss() },
@@ -1451,7 +1731,7 @@ function render(){
   if(!state) return;
   const { parts, q } = parseHash();
   const name = parts[0] || 'home';
-  const NEED = { agenda:'jobs', jobs:'jobs', invoices:'invoices', payments:'payments', expenses:'expenses', certificates:'certificates', statements:'boss', team:'boss', settings:'boss' };
+  const NEED = { agenda:'jobs', jobs:'jobs', invoices:'invoices', payments:'payments', expenses:'expenses', certificates:'certificates', statements:'boss', contracts:'boss', team:'boss', settings:'boss' };
   const need = NEED[name];
   if(need && !(need === 'boss' ? isBoss() : can(need))){ location.replace('#/home'); return; }
   const fn = ROUTES[name] || ROUTES.home;
@@ -2208,6 +2488,8 @@ route('email', (v, p, q) => {
   v.innerHTML = head('Email ' + D.title, D.back) + `
     <div class="card">
       ${fInput('mTo', 'To', clientEmails(D.client, D.location), { type:'email', attrs:'multiple autocomplete="email" inputmode="email"', ph:'client@example.com', hint:'Several addresses? Separate them with commas. The app remembers them for ' + esc(D.client) + (D.location ? ' ' + esc(D.location) : '') + '.' })}
+      <div class="btnrow" style="margin:-6px 0 6px"><button type="button" class="btn sm ghost" id="mFind">${icon('search','style="width:16px;height:16px"')} Find ${esc(D.client)}'s email in Gmail</button></div>
+      <div id="mFound" style="margin-bottom:14px"></div>
       ${fInput('mCc', 'CC (optional)', s.emailCc || '', { type:'email', attrs:'multiple inputmode="email"' })}
       ${fInput('mSubject', 'Subject', subject)}
       ${fArea('mBody', 'Message', fillTemplate(bodyTpl, Object.assign(vars(), D.jobCard ? { extras: ' and job card attached' } : {})), { rows: D.bodyTpl ? 12 : 7 })}
@@ -2221,6 +2503,35 @@ route('email', (v, p, q) => {
     </div>
     ${sent.length ? `<div class="card"><h2>Already emailed</h2>${sent.slice(0, 10).map(e => `<div class="item" style="padding:8px 0"><div class="main"><div class="t">${esc(e.to)}</div><div class="s">${esc(e.subject)}${e.attachments ? ' · ' + esc(e.attachments) : ''}</div></div><div class="r small muted">${esc(fmtDate(e.at.slice(0,10)))}<br>${esc(e.sentByName)}</div></div>`).join('')}</div>` : ''}`;
   $('#mBody').addEventListener('input', () => { bodyEdited = true; });
+  // search the BMES Gmail for addresses that have been used with this client
+  const addTo = em => {
+    const cur = val('mTo').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    if(!cur.some(x => x.toLowerCase() === em.toLowerCase())) cur.push(em);
+    $('#mTo').value = cur.join(', ');
+    markFound();
+  };
+  const markFound = () => { const cur = val('mTo').toLowerCase(); $$('#mFound [data-em]').forEach(b => b.classList.toggle('on', cur.indexOf(b.dataset.em.toLowerCase()) >= 0)); };
+  const findInGmail = async (quiet) => {
+    if(!online){ if(!quiet) toast("You're offline. Searching Gmail needs a connection.", true); return; }
+    const box = $('#mFound'); box.innerHTML = '<p class="small muted"><span class="spin" style="width:14px;height:14px;border-width:2px;vertical-align:-2px"></span> Searching the BMES Gmail…</p>';
+    try {
+      const r = await rawCall('findEmails', { client: D.client, location: D.location || '' });
+      if(r.netError) throw new Error("Couldn't reach the server. Check the connection and try again.");
+      if(!r.ok) throw new Error(r.message || "Couldn't search Gmail.");
+      const list = r.results || [];
+      const where = (r.searched && r.searched.length > 1) ? r.searched.join(' and ') : 'the BMES Gmail';
+      const warn = r.secondError ? `<p class="small" style="color:var(--bad);margin:0 0 6px">Couldn't search the second Gmail: ${esc(r.secondError)}</p>` : '';
+      box.innerHTML = warn + (list.length
+        ? `<p class="small muted" style="margin:0 0 6px">Found in ${esc(where)}. Tap to add:</p><div class="chips">${list.map(f => `<button type="button" class="chipbtn" data-em="${esc(f.email)}" style="white-space:normal;text-align:left;min-height:44px;line-height:1.25">${f.name ? `<b>${esc(f.name)}</b><br>` : ''}<span class="small">${esc(f.email)}</span></button>`).join('')}</div>`
+        : `<p class="small muted">No emails found in ${esc(where)} that mention ${esc(D.client)}.</p>`);
+      $$('#mFound [data-em]').forEach(b => b.onclick = () => addTo(b.dataset.em));
+      markFound();
+    } catch(err){ box.innerHTML = `<p class="small" style="color:var(--bad)">${esc(err.message)}</p>`; }
+  };
+  $('#mFind').onclick = () => findInGmail(false);
+  $('#mTo').addEventListener('input', markFound);
+  if(!val('mTo')) findInGmail(true);
+
   const drawExtras = () => {
     $('#mExtras').innerHTML = extras.map((f, i) => `<div class="check" style="justify-content:space-between"><span>${esc(f.name)} <span class="small muted">${Math.max(1, Math.round(f.data.length * 0.75 / 1024))} KB</span></span><button class="x" data-rmx="${i}">✕</button></div>`).join('');
     if(!bodyEdited) $('#mBody').value = fillTemplate(bodyTpl, vars());
@@ -2273,6 +2584,43 @@ function emailedLine(docId){
   const e = (state.emailLog || []).filter(x => x.docId === docId && x.kind !== 'reminder' && x.kind !== 'renewal').sort((a, b) => b.at.localeCompare(a.at))[0];
   return e ? `<p class="small muted mt">Emailed to ${esc(e.to)} on ${esc(fmtDate(e.at.slice(0,10)))} by ${esc(e.sentByName)}.</p>` : '';
 }
+
+// ---------- send a PDF on WhatsApp ----------
+// On a phone this opens the share sheet with the PDF ready to pick WhatsApp. Where a browser
+// cannot share files (most computers), it downloads the PDF and opens WhatsApp with the message.
+function waMessage(D){
+  const place = D.location ? ' ' + D.location : '';
+  return emailGreeting() + ' ' + D.client + place + ', please find attached our ' + D.doc + (D.number ? ' ' + D.number : '') + '.\n\nKind regards,\n' + state.me.name + '\nBMES';
+}
+async function shareWhatsApp(kind, id, btn){
+  const D = emailDoc(kind, id);
+  if(!D) return toast('Open the document first.', true);
+  const text = waMessage(D);
+  const run = async () => {
+    const html = D.makeHtml ? await D.makeHtml() : D.html;
+    if(!html) return;
+    const b64 = await exportPDF(html, Object.assign({}, D.pdf, { returnBase64: true }));
+    if(!b64) return;
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const file = new File([bytes], D.pdf.filename, { type: 'application/pdf' });
+    if(navigator.canShare && navigator.canShare({ files: [file] })){
+      try { await navigator.share({ files: [file], text, title: D.pdf.filename }); }
+      catch(err){ if(err && err.name !== 'AbortError') toast("Couldn't open sharing: " + err.message, true); }
+      return;
+    }
+    // no file sharing here: save the PDF, then open WhatsApp with the message
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = D.pdf.filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    toast('PDF saved. Attach it in the WhatsApp chat that opens.');
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  };
+  if(btn) return busy(btn, 'Making PDF…', run);
+  return run();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-wa]');
+  if(b){ e.preventDefault(); shareWhatsApp(b.dataset.wa, b.dataset.id || '', b); }
+});
 
 // ===================== DIGITAL JOB CARD =====================
 const jobPhotos = j => { try { return JSON.parse((j && j.photos) || '[]'); } catch(e){ return []; } };
@@ -2387,7 +2735,7 @@ route('jobcard', async (v, p) => {
   if(!html){ v.innerHTML = head('Job card', '#/jobs/' + j.id) + `<div class="notice bad">The photos could not be loaded. ${online ? '' : "You're offline."}</div>`; return; }
   if(parseHash().parts[0] !== 'jobcard') return;
   v.innerHTML = head('Job card ' + (j.jobCardNo || ''), '#/jobs/' + j.id) + `
-    <div class="card"><div class="btnrow"><button class="btn orange" id="jcPdf">Download PDF</button><a class="btn" href="#/email?kind=jobcard&id=${j.id}">Email</a><button class="btn ghost" id="jcPrint">Print</button></div>${emailedLine(j.id)}</div>
+    <div class="card"><div class="btnrow"><button class="btn orange" id="jcPdf">Download PDF</button><a class="btn" href="#/email?kind=jobcard&id=${j.id}">Email</a><button class="btn wa" data-wa="jobcard" data-id="${j.id}">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button><button class="btn ghost" id="jcPrint">Print</button></div>${emailedLine(j.id)}</div>
     <div class="mt">${docFrame(html)}</div>`;
   requestAnimationFrame(() => fitDocs(v));
   setTimeout(() => fitDocs(v), 400);
@@ -2401,7 +2749,8 @@ const isDoneJob = j => !PLANNED(j.status);
 const assignees = j => String(j.assignedTo || '').split(',').filter(Boolean);
 const isBooked = j => !!j.task;
 const dayLong = iso => parseISO(iso).toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' });
-const byTime = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99') || a.client.localeCompare(b.client);
+const byTime = (a, b) => ((b.priority === 'urgent' && PLANNED(b.status)) - (a.priority === 'urgent' && PLANNED(a.status))) || (a.time || '99:99').localeCompare(b.time || '99:99') || a.client.localeCompare(b.client);
+const urgentTag = j => (j.priority === 'urgent' ? '<span class="tag urgent">URGENT</span>' : '') + (j.afterHours === 'yes' ? '<span class="tag">After hours</span>' : '') + (j.contractId ? '<span class="tag">Contract</span>' : '');
 function jobChip(j){
   if(j.status === 'Scheduled') return '<span class="chip info">To do</span>';
   if(j.status === 'In progress') return '<span class="chip warn">Started</span>';
@@ -2423,9 +2772,9 @@ function agendaRow(j, o){
   const act = !o.boss && PLANNED(j.status)
     ? (j.status === 'Scheduled' ? `<button class="btn sm ghost" data-start="${j.id}">Start</button>` : `<button class="btn sm orange" data-finish="${j.id}">Mark done</button>`)
     : '';
-  return `<div class="item agrow" data-go="${j.id}">
+  return `<div class="item agrow${j.priority === 'urgent' && PLANNED(j.status) ? ' urgent' : ''}" data-go="${j.id}">
     <div class="agtime">${esc(j.time || 'Any time')}</div>
-    <div class="main"><div class="t">${esc(j.client)}${pendingTag(j)}</div><div class="s wrap">${esc(j.task)}</div>
+    <div class="main"><div class="t">${esc(j.client)}${urgentTag(j)}${pendingTag(j)}</div><div class="s wrap">${esc(j.task)}</div>
       <div class="s">${[j.location, o.showWho ? (j.assignedNames || 'Not assigned') : '', o.showDate ? fmtDate(j.date) : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
     <div class="r">${jobChip(j)}${act ? `<div style="margin-top:6px">${act}</div>` : ''}</div></div>`;
 }
@@ -2466,7 +2815,9 @@ route('agenda', (v, p, q) => {
   }
   const carriedHTML = carried.length ? `<div class="card agcard" style="border-color:#f3d38a"><div class="aghead"><div><b>Not finished from earlier days</b><div class="small muted">Still open: do them today or move the date</div></div></div><div class="list flat">${carried.map(j => agendaRow(j, { boss, showWho: boss, showDate:true })).join('')}</div></div>` : '';
 
-  v.innerHTML = head('Agenda', null, boss ? `<a class="btn orange fab" href="#/jobs/new?plan=1&date=${day}">${icon('plus','style="width:18px;height:18px"')} Book a job</a>` : '') + `
+  const urgentOpen = booked.filter(j => j.priority === 'urgent' && PLANNED(j.status));
+  v.innerHTML = head('Agenda', null, `<div class="btnrow" style="flex:none">${can('jobs') ? `<a class="btn red" href="#/jobs/new?urgent=1">${icon('alert','style="width:18px;height:18px"')} Breakdown</a>` : ''}${boss ? `<a class="btn orange fab" href="#/jobs/new?plan=1&date=${day}">${icon('plus','style="width:18px;height:18px"')} Book a job</a>` : ''}</div>`) + `
+    ${urgentOpen.length ? `<div class="notice bad"><b>${urgentOpen.length} urgent call-out${urgentOpen.length === 1 ? '' : 's'} still open:</b> ${urgentOpen.slice(0, 4).map(j => `<a href="#/jobs/${j.id}">${esc(j.client)}</a>`).join(', ')}</div>` : ''}
     <div class="agnav"><button class="btn sm ghost" id="agPrev" aria-label="Previous day">‹</button><input type="date" class="input" id="agDate" value="${day}"><button class="btn sm ghost" id="agNext" aria-label="Next day">›</button>${day !== today ? '<button class="btn sm" id="agToday">Today</button>' : ''}</div>
     <div class="week">${week.map(d => { const n = onDay(d).length, dd = parseISO(d); return `<button data-d="${d}" class="${d === day ? 'on' : ''} ${d === today ? 'today' : ''}"><span>${dd.toLocaleDateString('en-GB',{weekday:'short'})}</span><b>${dd.getDate()}</b><i>${n ? n + ' job' + (n === 1 ? '' : 's') : '·'}</i></button>`; }).join('')}</div>
     <h2 class="agday">${esc(day === today ? 'Today, ' + dayLong(day) : dayLong(day))}</h2>
@@ -2496,6 +2847,7 @@ route('home', (v) => {
   const first = me.name.split(' ')[0];
   const tiles = [];
   if(can('jobs')) tiles.push(['#/jobs/new','jobs','Log a job','Work that was not booked']);
+  if(can('jobs')) tiles.push(['#/jobs/new?urgent=1','alert','Breakdown','Urgent call-out, tells the boss now']);
   if(can('payments')) tiles.push(['#/payments/new','payments','Payment received','Cash, transfer or mobile money']);
   if(can('expenses')) tiles.push(['#/expenses/new','expenses','Add an expense','Parts, fuel, tools and more']);
   if(can('invoices')) tiles.push(['#/invoices/new','invoices','New invoice','Or a quote']);
@@ -2536,7 +2888,7 @@ route('jobs', (v, p, q) => {
     const query = UI.q.jobs || '';
     const rows = state.data.Jobs.filter(j => (seg === 'all' || (seg === 'todo' ? PLANNED(j.status) : seg === 'open' ? isDoneJob(j) && !j.invoiceNo : !!j.invoiceNo)) && matches(j, query, ['client','description','task','location','service','technicians','assignedNames','invoiceNo'])).sort(byDateDesc);
     $('#jobList').innerHTML = rows.length ? rows.slice(0, 300).map(j => `
-      <a class="item" href="#/jobs/${j.id}"><div class="main"><div class="t">${esc(j.client)}${pendingTag(j)}</div><div class="s">${esc(j.service ? j.service + ' · ' : '')}${esc(j.description || j.task)}</div><div class="s">${esc(PLANNED(j.status) ? (j.assignedNames || 'Not assigned') : j.technicians)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
+      <a class="item" href="#/jobs/${j.id}"><div class="main"><div class="t">${esc(j.client)}${urgentTag(j)}${j.rating ? ` <span class="stars small">${'★'.repeat(Number(j.rating))}</span>` : ''}${pendingTag(j)}</div><div class="s">${esc(j.service ? j.service + ' · ' : '')}${esc(j.description || j.task)}</div><div class="s">${esc(PLANNED(j.status) ? (j.assignedNames || 'Not assigned') : j.technicians)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
       <div class="r"><div class="small muted">${esc(fmtDate(j.date))}</div><div style="margin-top:4px">${j.invoiceNo ? `<span class="chip good">INV ${esc(j.invoiceNo)}</span>` : PLANNED(j.status) || j.status === 'Follow-up needed' ? jobChip(j) : '<span class="chip">Not invoiced</span>'}</div></div></a>`).join('')
       + `<div class="listfoot"><span>${rows.length} job${rows.length === 1 ? '' : 's'}</span></div>`
       : '<div class="empty"><b>No jobs here</b>Tap “Log a job” after finishing work.</div>';
@@ -2576,12 +2928,23 @@ function recentClients(){
   jobsNewestFirst().forEach(j => { const k = (j.client||'').trim().toLowerCase(); if(k && !seen.has(k)){ seen.add(k); out.push(j.client.trim()); } });
   return out.slice(0, 10);
 }
+// Types of work from Settings, then any new ones people have typed on jobs (newest first), so a typed type shows as a button next time.
+function serviceTypeOptions(){
+  const out = [], seen = new Set();
+  const add = x => { x = String(x||'').trim(); const k = x.toLowerCase(); if(x && !seen.has(k)){ seen.add(k); out.push(x); } };
+  lines(state.settings.serviceTypes).forEach(add);
+  jobsNewestFirst().forEach(j => add(j.service));
+  return out.slice(0, 24);
+}
+// A typed type of work that matches a button (any capitals) is saved with the button's spelling.
+function tidyService(v){ v = String(v||'').trim(); const m = serviceTypeOptions().find(x => x.toLowerCase() === v.toLowerCase()); return m || v; }
 function lastJobFor(client){ const k = String(client||'').trim().toLowerCase(); return k ? jobsNewestFirst().find(j => (j.client||'').trim().toLowerCase() === k) : null; }
 
 function wireJobHelpers(){
+  const markService = () => { const v = val('jService').trim().toLowerCase(); $$('#svcChips .chipbtn').forEach(b => b.classList.toggle('on', !!v && b.dataset.v.toLowerCase() === v)); };
   const setService = v => {
     $('#jService').value = v;
-    $$('#svcChips .chipbtn').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    markService();
     drawPhrases();
   };
   const drawPhrases = () => { const box = $('#phraseBox'); if(box) box.innerHTML = phrasesFor(val('jService')).map(p => `<button type="button" class="chipbtn add" data-v="${esc(p)}">${esc(p)}</button>`).join(''); };
@@ -2594,6 +2957,7 @@ function wireJobHelpers(){
     if(hint) hint.textContent = filled.length ? 'Filled in the ' + filled.join(' and ') + ' from their last job.' : '';
   };
   $$('#svcChips .chipbtn').forEach(b => b.onclick = () => setService(val('jService') === b.dataset.v ? '' : b.dataset.v));
+  if($('#jService')) $('#jService').oninput = () => { markService(); drawPhrases(); };
   $$('#clientChips .chipbtn').forEach(b => b.onclick = () => {
     $('#jClient').value = b.dataset.v;
     $$('#clientChips .chipbtn').forEach(x => x.classList.toggle('on', x === b));
@@ -2615,35 +2979,42 @@ function jobForm(v, id, q){
   const j = id ? state.data.Jobs.find(x => x.id === id) : null;
   if(id && !j) return v.innerHTML = head('Job', '#/jobs') + '<div class="notice bad">That job was not found.</div>';
   const s = state.settings, boss = isBoss();
+  const urgentNew = !j && q.urgent === '1';
+  if(urgentNew) q.plan = '1';
   const quick = !j && q.plan !== '1';
   const last = (quick && UI.lastLog) || {};
-  const r = j ? Object.assign({}, j) : { date: q.date || last.date || todayISO(), technicians: last.technicians || state.me.name, status: q.plan === '1' ? 'Scheduled' : 'Done', client: q.client || '', assignedTo: q.to || '', time:'', task:'', contact:'', location:'', service:'' };
+  const r = j ? Object.assign({}, j) : { date: q.date || last.date || todayISO(), technicians: last.technicians || state.me.name, status: q.plan === '1' ? 'Scheduled' : 'Done', client: q.client || '', assignedTo: q.to || '', time: urgentNew ? nowHM() : '', task:'', contact:'', location:'', service:'', priority: urgentNew ? 'urgent' : '', afterHours: urgentNew && isAfterHours(todayISO(), nowHM()) ? 'yes' : '' };
+  if(urgentNew) r.date = todayISO();
   if(j && q.finish === '1' && PLANNED(r.status)) r.status = 'Done';
   const assigned = assignees(r);
   const canEdit = !j || boss || j.createdBy === state.me.id || assigned.indexOf(state.me.id) >= 0;
   const users = boss ? (state.users || []).filter(u => u.active) : [];
   const statuses = j && j.invoiceNo ? ['Done'] : Core.JOB_STATUSES;
-  const title = j ? (isBooked(j) ? 'Job for ' + fmtDate(j.date) : 'Job') : (q.plan === '1' ? 'Book a job' : 'Log a job');
+  const title = urgentNew ? 'Emergency call-out' : j ? (isBooked(j) ? 'Job for ' + fmtDate(j.date) : 'Job') : (q.plan === '1' ? 'Book a job' : 'Log a job');
   const rc = !j ? recentClients() : [];
   const clientField = `<div class="field"><label for="jClient">Client</label><input id="jClient" type="text" value="${esc(r.client)}" list="clientList" placeholder="Type a name, or tap a recent client" autocomplete="off">${rc.length ? chipRow('clientChips', rc, r.client, 'scroll') : ''}<div class="hint" id="lastHint"></div></div>`;
-  const svcField = `<div class="field"><label>Type of work</label><input type="hidden" id="jService" value="${esc(r.service||'')}">${chipRow('svcChips', lines(s.serviceTypes), r.service)}</div>`;
+  const svcTypes = serviceTypeOptions();
+  const svcField = `<div class="field"><label for="jService">Type of work</label><input id="jService" type="text" value="${esc(r.service||'')}" list="svcList" placeholder="Tap one below or type your own" autocomplete="off"><datalist id="svcList">${svcTypes.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${chipRow('svcChips', svcTypes, r.service)}</div>`;
   const descField = `<div class="field"><label for="jDesc">Work done</label><textarea id="jDesc" placeholder="Tap the phrases below, or type">${esc(r.description||'')}</textarea><div class="chips" id="phraseBox"></div>${!boss && j && isBooked(j) ? '' : ''}</div>`;
   const techField = fInput('jTech', 'Technician(s)', r.technicians || r.assignedNames || state.me.name);
   const dateStatus = `<div class="grid g2">${fInput('jDate', 'Date', r.date, { type:'date' })}${fSelect('jStatus', 'Status', statuses, j && j.invoiceNo ? 'Done' : r.status)}</div>`;
   const locTime = `<div class="grid g2 stack">${fInput('jLoc', 'Site / location', r.location, { ph:'e.g. Main branch, Mogoditshane' })}${fInput('jTime', 'Time (optional)', r.time, { type:'time' })}</div>`;
   const notesField = fArea('jNotes', 'Notes (optional)', r.notes, { rows:2, ph:'Parts still needed, return visit, etc.' });
+  const urgentField = `<div class="field urgentbox"><label class="check"><input type="checkbox" id="jUrgent" ${r.priority === 'urgent' ? 'checked' : ''}><span><b>Urgent breakdown</b> <span class="small muted">(emails the boss straight away)</span></span></label><label class="check"><input type="checkbox" id="jAfter" ${r.afterHours === 'yes' ? 'checked' : ''}><span>After hours <span class="small muted">(evening, weekend or public holiday${Number(s.afterHoursFee) > 0 ? ', adds ' + money(Number(s.afterHoursFee)) + ' to the invoice' : ''})</span></span></label></div>`;
+  const ratingBox = j && j.rating ? `<div class="notice good">The client rated this job <span class="stars">${'★'.repeat(Number(j.rating))}${'☆'.repeat(5 - Number(j.rating))}</span> ${esc(j.rating)} out of 5${j.ratingComment ? ': "' + esc(j.ratingComment) + '"' : '.'}</div>` : '';
 
   let formBody;
   if(quick){
     formBody = `${clientField}${svcField}${descField}${jobCardField(r)}
       <details class="more" id="more"><summary>More details <span class="small muted" id="moreSum"></span></summary>
-        <div class="morebody">${dateStatus}${locTime}${techField}${notesField}</div></details>
+        <div class="morebody">${dateStatus}${locTime}${urgentField}${techField}${notesField}</div></details>
       ${clientDatalist()}
       <div class="btnrow mt"><button class="btn orange" id="jSave">Save job</button><button class="btn ghost" id="jAgain">Save and log another</button></div>`;
   } else {
     formBody = `${j && j.invoiceNo ? `<div class="notice good">Invoiced on invoice ${esc(j.invoiceNo)}.</div>` : ''}
       ${q.finish === '1' ? '<div class="notice">Tap what you did (or type it), then save to mark the job done.</div>' : ''}
-      ${dateStatus}${clientField}${locTime}${svcField}
+      ${urgentNew ? '<div class="notice bad"><b>Emergency call-out.</b> Saving this emails the boss straight away. Fill in the client, what is wrong and who is going.</div>' : ''}${ratingBox}
+      ${dateStatus}${urgentField}${clientField}${locTime}${svcField}
       ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
       ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
       ${boss ? `<div class="field"><label>Who is doing it</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${assigned.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>` : ''}
@@ -2651,7 +3022,7 @@ function jobForm(v, id, q){
       ${notesField}
       ${clientDatalist()}
       ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave">${j ? 'Save' : 'Book job'}</button></div>` : ''}
-      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${j.jobCardNo ? `<a class="btn" href="#/jobcard/${j.id}">Job card ${esc(j.jobCardNo)}</a>` : ''}${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}</div>` : ''}
+      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${j.jobCardNo ? `<a class="btn" href="#/jobcard/${j.id}">Job card ${esc(j.jobCardNo)}</a>` : ''}${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}${s.ratingOn !== 'no' && !j.rating ? `<button class="btn ghost" id="jRate">${icon('star','style="width:16px;height:16px"')} Ask the client for a rating</button>` : ''}</div>` : ''}
       ${j && boss ? '<div class="btnrow mt"><button class="btn danger" id="jDel">Delete</button></div>' : ''}
       ${j ? `<p class="small muted mt">${isBooked(j) ? 'Booked' : 'Logged'} by ${esc(j.createdByName)} on ${esc(fmtDate((j.createdAt||'').slice(0,10)))}${j.assignedNames ? ' · given to ' + esc(j.assignedNames) : ''}${j.doneAt ? ' · finished ' + esc(fmtDate(j.doneAt.slice(0,10))) : ''}</p>` : ''}`;
   }
@@ -2675,16 +3046,25 @@ function jobForm(v, id, q){
     if(boss && !quick) $('#jTech').closest('.field').style.display = pl ? 'none' : '';
   };
   $('#jStatus').onchange = sync; sync();
+  // tick "after hours" by itself from the date and time, until someone ticks it by hand
+  let afterTouched = !!j;
+  if($('#jAfter')){
+    $('#jAfter').addEventListener('change', () => { afterTouched = true; });
+    const autoAfter = () => { if(!afterTouched && val('jTime')) $('#jAfter').checked = isAfterHours(val('jDate'), val('jTime')); };
+    ['jDate','jTime'].forEach(i => $('#' + i) && $('#' + i).addEventListener('input', autoAfter));
+  }
+  if($('#jRate')) $('#jRate').onclick = e => busy(e.currentTarget, 'Getting link…', () => askRating(j));
   const sum = () => { if($('#moreSum')) $('#moreSum').textContent = '· ' + (val('jDate') === todayISO() ? 'Today' : fmtDate(val('jDate'))) + ', ' + (val('jTech') || state.me.name); };
   if(quick){ sum(); ['jDate','jTech'].forEach(i => $('#' + i).addEventListener('input', sum)); }
   if(q.finish === '1') setTimeout(() => $('#jDesc') && $('#jDesc').focus(), 50);
   if($('#jStart')) $('#jStart').onclick = e => busy(e.currentTarget, 'Starting…', async () => { const res = await quickJob(j, { status:'In progress' }, 'Job started. Good luck!'); if(res.ok) render(); });
   const save = (btn, again) => busy(btn, 'Saving…', async () => {
     if(card.needsName()){ $('#sigName').focus(); return toast('Type the name of the person who signed.', true); }
-    const rec = { id: j && j.id, date: val('jDate'), status: val('jStatus'), client: val('jClient'), location: val('jLoc'), time: val('jTime'), service: val('jService'),
+    const rec = { id: j && j.id, date: val('jDate'), status: val('jStatus'), client: val('jClient'), location: val('jLoc'), time: val('jTime'), service: tidyService(val('jService')),
       task: $('#jTask') ? val('jTask') : r.task, contact: $('#jContact') ? val('jContact') : r.contact,
       assignedTo: boss && $('.whobox') ? $$('.whobox input:checked').map(x => x.value) : assigned,
-      description: val('jDesc'), technicians: val('jTech'), notes: val('jNotes') };
+      description: val('jDesc'), technicians: val('jTech'), notes: val('jNotes'),
+      priority: $('#jUrgent') ? ($('#jUrgent').checked ? 'urgent' : '') : undefined, afterHours: $('#jAfter') ? ($('#jAfter').checked ? 'yes' : '') : undefined };
     const res = await call('saveJob', Object.assign({ record: rec }, card.payload()));
     if(!res.ok){ if(quick && /date|technician/i.test(res.message) && $('#more')) $('#more').open = true; return toast(res.message, true); }
     const pl = PLANNED(res.record.status);
@@ -2772,7 +3152,7 @@ function invoiceView(v, id){
         <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd>${(inv.location || inv.address) ? `<dt>Branch</dt><dd>${esc(inv.location || inv.address)}</dd>` : ''}<dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
         ${inv.type === 'Invoice' ? `<dt>Paid</dt><dd>${money(inv.paid)}</dd><dt>Balance</dt><dd>${money(inv.balance)}</dd>` : `<dt>Status</dt><dd>${esc(inv.status)}</dd>`}
         <dt>Made by</dt><dd>${esc(inv.createdByName)}</dd></dl>
-        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a><button class="btn wa" data-wa="invoice" data-id="${inv.id}">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
         ${emailedLine(inv.id)}${reminderLine(inv.id)}
         <div class="btnrow mt">
           ${inv.type === 'Invoice' && inv.status !== 'Paid' && can('payments') ? `<a class="btn ghost" href="#/payments/new?inv=${encodeURIComponent(inv.number)}">Record payment</a>` : ''}
@@ -2816,6 +3196,11 @@ function invoiceEditor(v, id, q){
         if(c){ d.address = c.address; d.vatReg = c.vatReg; }
         d.items = [{ name: (j.service || 'Repairs').toUpperCase(), items:[{ item: j.service || 'Labour', desc: j.description, qty:1, price:0 }] }];
         d.items[0].items.forEach(it => { const b = bookFor(it.item, '', d.client); if(b && !it.price) it.price = b.price; });
+        // emergency and after-hours call-outs add their fees from Settings
+        const fees = [];
+        if(j.priority === 'urgent' && Number(state.settings.calloutFee) > 0) fees.push({ item: 'Emergency call-out', desc: 'Urgent breakdown response', qty: 1, price: Number(state.settings.calloutFee) });
+        if(j.afterHours === 'yes' && Number(state.settings.afterHoursFee) > 0) fees.push({ item: 'After-hours call-out', desc: 'Work outside normal working hours', qty: 1, price: Number(state.settings.afterHoursFee) });
+        if(fees.length) d.items.push({ name: 'CALL-OUT', items: fees });
       }
     }
   }
@@ -3128,7 +3513,7 @@ function certView(v, id){
   if(!c) return v.innerHTML = head('Certificate', '#/certificates') + '<div class="notice bad">Not found.</div>';
   const html = certDocHTML(c, state.settings), st = certStatus(c);
   v.innerHTML = head('Certificate ' + c.number, '#/certificates', `<span class="chip ${st.cls}">${esc(st.label)}</span>`) + `
-    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button>${isBoss() || c.createdBy === state.me.id ? `<a class="btn" href="#/email?kind=certificate&id=${c.id}">Email</a>` : ''}${isBoss() ? `<a class="btn ghost" href="#/email?kind=renewal&id=${c.id}">Renewal email</a>` : ''}<button class="btn ghost" id="cPrint">Print</button>
+    <div class="card"><div class="btnrow"><button class="btn orange" id="cPdf">Download PDF</button>${isBoss() || c.createdBy === state.me.id ? `<a class="btn" href="#/email?kind=certificate&id=${c.id}">Email</a><button class="btn wa" data-wa="certificate" data-id="${c.id}">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button>` : ''}${isBoss() ? `<a class="btn ghost" href="#/email?kind=renewal&id=${c.id}">Renewal email</a>` : ''}<button class="btn ghost" id="cPrint">Print</button>
       ${isBoss() || c.createdBy === state.me.id ? `<a class="btn ghost" href="#/certificates/${c.id}/edit">Edit</a>` : ''}
       <a class="btn ghost" href="#/certificates/new?renew=${c.id}">Renew</a>${isBoss() ? '<button class="btn danger" id="cDel">Delete</button>' : ''}</div></div>
     <div class="mt">${docFrame(html)}</div>`;
@@ -3205,7 +3590,7 @@ route('statements', (v, p, q) => {
         <div class="field"><label for="sClient">Client</label><select id="sClient">${opt('', o.client, 'Choose a client…')}${names.map(n => opt(n, o.client, n + (owing[n] > 0 ? ' · owes ' + money(owing[n]) : ''))).join('')}</select></div>
         <div class="grid g3">${fInput('sDate', 'Statement date', o.stDate, { type:'date' })}${fInput('sFrom', 'Period from (optional)', o.from, { type:'date' })}${fInput('sTo', 'Period to (optional)', o.to, { type:'date' })}</div>
         <label class="check"><input type="checkbox" id="sPaid" ${o.showPaid ? 'checked' : ''}> Include invoices already paid</label>
-        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn" id="sMail">Email</button><button class="btn ghost" id="sPrint">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn" id="sMail">Email</button><button class="btn wa" id="sWa">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button><button class="btn ghost" id="sPrint">Print</button></div>
         <p class="small muted mt">Invoices and payments come straight from what's been recorded, so there's nothing to type in.</p>
       </div>
       <div id="sPrev" class="mt"></div>
@@ -3225,6 +3610,7 @@ route('statements', (v, p, q) => {
   draw();
   $('#sPdf').onclick = e => { if(!o.client) return toast('Pick a client first.', true); busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, statementPdf(o))); };
   $('#sMail').onclick = () => { if(!o.client) return toast('Pick a client first.', true); go('#/email?kind=statement'); };
+  $('#sWa').onclick = e => { if(!o.client) return toast('Pick a client first.', true); shareWhatsApp('statement', '', e.currentTarget); };
   $('#sPrint').onclick = () => { if(!o.client) return toast('Pick a client first.', true); printDoc(html); };
 });
 
@@ -3246,8 +3632,10 @@ function teamPerformance(per){
     const onTime = bookedDone.filter(j => !j.doneAt || j.doneAt.slice(0,10) <= j.date).length;
     const late = mine.filter(j => isBooked(j) && PLANNED(j.status) && j.date < today).length;
     const follow = inP.filter(j => j.status === 'Follow-up needed').length;
+    const rated = done.filter(j => Number(j.rating) > 0);
+    const stars = rated.length ? Math.round(10 * rated.reduce((t, j) => t + Number(j.rating), 0) / rated.length) / 10 : null;
     const value = done.reduce((t, j) => { const inv = j.invoiceNo && invByNo[String(j.invoiceNo)]; return t + (inv ? inv.total / Math.max(1, jobDoers(j).length) : 0); }, 0);
-    return { u, done: done.length, booked: booked.length, bookedDone: bookedDone.length, onTime, late, follow, value,
+    return { u, stars, rated: rated.length, done: done.length, booked: booked.length, bookedDone: bookedDone.length, onTime, late, follow, value,
       rate: booked.length ? Math.round(100 * bookedDone.length / booked.length) : null };
   }).sort((a, b) => b.done - a.done || b.value - a.value || a.late - b.late || a.u.name.localeCompare(b.u.name));
   return { rows, perLabel };
@@ -3269,6 +3657,7 @@ route('team', (v, p) => {
             r.rate === null ? 'No booked jobs' : `${r.bookedDone} of ${r.booked} booked jobs done (${r.rate}%)`,
             r.bookedDone ? `${r.onTime} finished on the day` : '',
             r.value ? `${money(r.value)} invoiced` : '',
+            r.stars !== null ? `<span class="stars">★</span> ${r.stars} from ${r.rated} rating${r.rated === 1 ? '' : 's'}` : '',
             r.follow ? `${r.follow} need a follow-up` : '',
             r.late ? `<span style="color:var(--bad)">${r.late} booked job${r.late === 1 ? '' : 's'} overdue</span>` : ''
           ].filter(Boolean).join(' · ')}</div>
@@ -3346,6 +3735,25 @@ route('settings', (v) => {
         <p class="small muted" style="margin-top:-4px">{service} is the type of certificate, {validTo} the end date, {number} the certificate number. Each certificate gets one renewal email.</p>
         <div class="btnrow mt"><button class="btn ghost" data-auto="preview">Check what would be sent</button><button class="btn ghost" data-auto="summary">Send me the summary now</button><button class="btn ghost" data-auto="reminders">Send due reminders now</button><button class="btn ghost" data-auto="renewals">Send due renewals now</button></div>
         <div id="autoOut" class="mt"></div></div>` : ''}
+      ${s.calloutFee != null ? `<div class="card"><h2>Emergency call-outs</h2>
+        <div class="grid g2">${sel('urgentNotify','Email the boss when a breakdown is logged',[['yes','Yes, straight away'],['no','No']])}${F('urgentTo','Send the alert to',{ type:'email', ph:'Leave empty for the summary address' })}</div>
+        <div class="grid g2">${F('calloutFee','Emergency call-out fee (P)',{ type:'number', hint:'Added to the invoice of an urgent job. 0 for none.' })}${F('afterHoursFee','After-hours fee (P)',{ type:'number', hint:'Added when the job is ticked After hours.' })}</div>
+        <div class="grid g2">${F('workStart','Working day starts',{ type:'time' })}${F('workEnd','Working day ends',{ type:'time' })}</div>
+        <p class="small muted" style="margin-top:-4px">Jobs before the start, after the end or on a weekend get After hours ticked by themselves. Workers can untick it.</p></div>` : ''}
+      ${s.contractBookDays != null ? `<div class="card"><h2>Contracts</h2>
+        <div class="grid g2">${F('contractBookDays','Put visits on the agenda this many days ahead',{ type:'number' })}${sel('contractNotifyClient','Email the client when a visit is booked',[['no','No'],['yes','Yes']])}</div>
+        ${F('contractSubject','Booking email subject')}${A('contractBody','Booking email message',{ rows:5 })}
+        <p class="small muted" style="margin-top:-4px">{client}, {location}, {service}, {date}, {time} and {sender} fill in by themselves. It only goes to an address the app has emailed that branch at before.</p></div>` : ''}
+      ${s.ratingOn != null ? `<div class="card"><h2>Client ratings</h2>
+        ${sel('ratingOn','Show "Ask the client for a rating" on finished jobs',[['yes','Yes'],['no','No']])}
+        ${A('ratingMessage','Message sent with the link',{ rows:4 })}
+        <p class="small muted" style="margin-top:-4px">{client}, {service}, {date} and {link} fill in by themselves. The client taps the link, picks 1 to 5 stars and can leave a note. Anything 3 stars or less is emailed to you.</p></div>` : ''}
+      ${s.mailFinderUrl != null ? `<div class="card" id="mfCard"><h2>Find emails in kachikaus@gmail.com too</h2>
+        <p class="small">When you tap "Find email" on the email screen, the app looks in the BMES Gmail. To also look in your own Gmail, install the small MailFinder script on that account once (the steps are at the top of MailFinder.gs), then paste its link here. Only email addresses come back, never the emails themselves.</p>
+        <div class="field"><label>Secret code for MailFinder.gs</label><input class="input" id="mfCode" readonly value="" placeholder="Tap Show code" style="width:100%;font-family:monospace;font-size:13px" onclick="this.select()"><div class="btnrow" style="margin-top:8px"><button class="btn ghost" id="mfShow">Show code</button><button class="btn ghost" id="mfCopy">Copy</button></div><div class="hint">Paste this into MailFinder.gs where it says PASTE THE CODE. Keep it private.</div></div>
+        ${fInput('mfUrl','MailFinder web app link', s.mailFinderUrl, { ph:'https://script.google.com/macros/s/…/exec' })}
+        <div class="btnrow"><button class="btn" id="mfSave">Save and test</button><button class="btn ghost" id="mfNew">Make a new code</button></div>
+        <div id="mfOut" class="mt"></div></div>` : ''}
       <div class="card"><h2>Certificate defaults</h2>${F('certTitle','Title')}${F('certSubtitle','Type of certification')}${F('certEngaged','Engaged for')}${A('certRegs','Regulations line',{ rows:3 })}${A('certDesc','Description of work',{ rows:3 })}${F('certValidMonths','Valid for (months)',{ type:'number' })}</div>
     </div>
     <div class="btnrow mt"><button class="btn orange" id="stSave">Save settings</button></div>`;
@@ -3370,6 +3778,19 @@ route('settings', (v) => {
       box.innerHTML = `<div class="notice ${sent.length ? 'good' : ''}">${sent.length ? 'Sent ' + sent.length + ' email' + (sent.length === 1 ? '' : 's') + '.' : 'Nothing was due.'}${bad.length ? '<br>' + bad.map(x => esc(x.client + ': ' + x.error)).join('<br>') : ''}${r.result.noEmail.length ? '<br>No email address for: ' + r.result.noEmail.map(x => esc(x.client + (x.location ? ' ' + x.location : ''))).join(', ') : ''}</div>`;
     }
   }));
+  const mf = async (payload, btn, label) => busy(btn, label, async () => {
+    const r = await rawCall('mailFinder', payload);
+    if(r.netError) return toast('This needs a connection.', true);
+    if(!r.ok) return toast(r.message, true);
+    $('#mfCode').value = r.code;
+    const t = r.test;
+    $('#mfOut').innerHTML = t ? (t.ok ? `<div class="notice good">Working. Connected to ${esc(t.owner || 'the second Gmail')}${t.found ? ', found ' + t.found + ' address' + (t.found === 1 ? '' : 'es') + ' in a test search' : ''}.</div>` : `<div class="notice bad">${esc(t.message)}<br>Check the code in MailFinder.gs matches the one above, and that it was deployed with access for Anyone.</div>`)
+      : payload.url !== undefined ? '<div class="notice">Saved.</div>' : '';
+  });
+  if($('#mfCopy')) $('#mfCopy').onclick = async () => { const c = $('#mfCode').value; if(!c) return toast('Tap Show code first.', true); try { await navigator.clipboard.writeText(c); toast('Code copied.'); } catch(e){ $('#mfCode').select(); toast('Press and hold the code to copy it.'); } };
+  if($('#mfShow')) $('#mfShow').onclick = e => mf({}, e.currentTarget, 'Getting…');
+  if($('#mfSave')) $('#mfSave').onclick = e => mf({ url: val('mfUrl'), test: !!val('mfUrl') }, e.currentTarget, 'Testing…');
+  if($('#mfNew')) $('#mfNew').onclick = e => { if(confirm('Make a new code? The old one stops working, so you must paste the new one into MailFinder.gs.')) mf({ renew: true }, e.currentTarget, 'Making…'); };
   $('#stSave').onclick = e => busy(e.currentTarget, 'Saving…', async () => {
     const out = collect();
     const res = await call('saveSettings', { settings: out });
@@ -3401,6 +3822,117 @@ route('account', (v) => {
   $('#aOut').onclick = () => { if(signOut() !== false) location.hash = ''; };
   if($('#aReset')) $('#aReset').onclick = () => { if(!confirm('Reset all demo data?')) return; store.del('bmes_demo_db'); demoS = null; signOut(); location.hash = ''; };
 });
+
+// ---------- client ratings ----------
+async function askRating(j){
+  const res = await rawCall('rateLink', { id: j.id });
+  if(res.netError) return toast("You're offline. Asking for a rating needs a connection.", true);
+  if(!res.ok) return toast(res.message, true);
+  if(navigator.share){
+    try { await navigator.share({ text: res.message }); return; } catch(err){ if(err && err.name === 'AbortError') return; }
+  }
+  window.open('https://wa.me/?text=' + encodeURIComponent(res.message), '_blank', 'noopener');
+}
+// the page a client sees when they open the rating link (no sign in)
+async function ratingPage(token){
+  const box = document.body;
+  document.title = 'Rate BMES';
+  box.innerHTML = `<div class="ratepage"><div class="ratecard"><img src="${LOGO}" alt="BMES" style="width:72px;height:72px;border-radius:50%"><div id="rateBody"><p class="muted">Loading…</p></div></div></div>`;
+  const body = $('#rateBody');
+  const info = await rawCall('rateInfo', { t: token });
+  if(info.netError) return body.innerHTML = '<p>Could not connect. Check your internet and open the link again.</p>';
+  if(!info.ok) return body.innerHTML = `<p>${esc(info.message)}</p>`;
+  let stars = info.rating || 0;
+  const draw = () => $$('#starRow button').forEach((b, i) => { b.classList.toggle('on', i < stars); b.setAttribute('aria-pressed', i < stars ? 'true' : 'false'); });
+  body.innerHTML = `<h1>How did we do?</h1>
+    <p>${esc(info.client)}${info.location ? ' (' + esc(info.location) + ')' : ''}, thank you for choosing BMES. Please rate the ${esc((info.service || 'work').toLowerCase())} we did on ${esc(fmtDate(info.date))}${info.technicians ? ' by ' + esc(info.technicians) : ''}.</p>
+    <div id="starRow" class="starrow">${[1,2,3,4,5].map(n => `<button type="button" aria-label="${n} star${n > 1 ? 's' : ''}" data-n="${n}">★</button>`).join('')}</div>
+    <textarea id="rateNote" rows="3" placeholder="Anything you'd like to tell us? (optional)"></textarea>
+    <button class="btn orange" id="rateSend" style="width:100%">Send rating</button>
+    ${info.rating ? '<p class="small muted">You rated this job before. Sending again replaces it.</p>' : ''}`;
+  $$('#starRow button').forEach(b => b.onclick = () => { stars = Number(b.dataset.n); draw(); });
+  draw();
+  $('#rateSend').onclick = async () => {
+    if(!stars) return toast('Tap the stars first.', true);
+    $('#rateSend').disabled = true;
+    const r = await rawCall('rate', { t: token, stars, comment: $('#rateNote').value });
+    if(!r.ok){ $('#rateSend').disabled = false; return toast(r.message || 'Could not send. Try again.', true); }
+    body.innerHTML = `<h1>Thank you!</h1><p>${stars >= 4 ? "We're glad you're happy with the work." : "Sorry it wasn't better. The boss will see your note and get back to you."}</p><p class="small muted">BMES${info.phone ? ' · ' + esc(info.phone) : ''}</p>`;
+  };
+}
+
+// ===================== SERVICE CONTRACTS =====================
+// A contract is a client that gets a visit every few weeks or months. The app books
+// each visit on the agenda by itself, a few days before it is due.
+const everyText = c => 'Every ' + (Number(c.every) === 1 ? (c.unit === 'weeks' ? 'week' : 'month') : c.every + ' ' + (c.unit || 'months'));
+
+route('contracts', (v, p, q) => {
+  if(!isBoss()) return go('#/home');
+  if(p[0]) return contractForm(v, p[0] === 'new' ? null : p[0], q);
+  const list = (state.contracts || []).slice().sort((a, b) => (a.active === 'no') - (b.active === 'no') || String(a.nextDue).localeCompare(String(b.nextDue)));
+  const live = list.filter(c => c.active !== 'no');
+  const soon = live.filter(c => daysBetween(todayISO(), c.nextDue) <= 30).length;
+  const ahead = Number(state.settings.contractBookDays || 7);
+  v.innerHTML = head('Contracts', null, `<a class="btn orange fab" href="#/contracts/new">${icon('plus','style="width:18px;height:18px"')} New contract</a>`) + `
+    <div class="kpis"><div class="kpi"><div class="l">Active contracts</div><div class="v">${live.length}</div><div class="d">${list.length - live.length ? (list.length - live.length) + ' paused' : 'All running'}</div></div><div class="kpi"><div class="l">Visits due</div><div class="v">${soon}</div><div class="d">In the next 30 days</div></div></div>
+    <p class="muted small">Each visit is put on the agenda by itself ${ahead} day${ahead === 1 ? '' : 's'} before it is due, for the workers you pick. You can change how far ahead in Settings.</p>
+    ${list.length ? `<div class="list">${list.map(c => `<a class="item" href="#/contracts/${c.id}">
+      <div class="main"><div class="t">${esc(c.client)}${c.location ? ' <span class="muted">' + esc(c.location) + '</span>' : ''}</div>
+        <div class="s">${esc(c.service)} · ${esc(everyText(c))}${c.assignedNames ? ' · ' + esc(c.assignedNames) : ''}</div></div>
+      <div class="r">${c.active === 'no' ? '<span class="chip">Paused</span>' : `<span class="chip info">Next ${esc(fmtDate(c.nextDue))}</span>`}</div></a>`).join('')}</div>`
+      : `<div class="card"><p>No contracts yet. Add a client you service regularly, like an oven service every 3 months, and the app books each visit for you.</p></div>`}
+    ${live.length ? `<div class="btnrow mt"><button class="btn ghost" id="cBook">Book due visits now</button></div><div id="cOut" class="mt"></div>` : ''}`;
+  if($('#cBook')) $('#cBook').onclick = e => busy(e.currentTarget, 'Booking…', async () => {
+    const r = await call('automation', { what: 'contracts' });
+    if(!r.ok) return toast(r.message, true);
+    const b = r.result || [];
+    $('#cOut').innerHTML = `<div class="notice ${b.length ? 'good' : ''}">${b.length ? 'Booked ' + b.length + ' visit' + (b.length === 1 ? '' : 's') + ':<br>' + b.map(x => esc(fmtDate(x.date) + ', ' + x.client + (x.location ? ' ' + x.location : '') + (x.to ? ' (' + x.to + ')' : ''))).join('<br>') : `Nothing new to book. Visits more than ${ahead} days away are booked later.`}</div>`;
+  });
+});
+
+function contractForm(v, id, q){
+  const c = id ? (state.contracts || []).find(x => x.id === id) : null;
+  if(id && !c) return v.innerHTML = head('Contract', '#/contracts') + '<div class="notice bad">That contract was not found.</div>';
+  const r = c ? Object.assign({}, c) : { client: q.client || '', location: '', service: '', task: '', every: '3', unit: 'months', nextDue: todayISO(), time: '', assignedTo: '', contact: '', active: 'yes', notes: '' };
+  const users = (state.users || []).filter(u => u.active);
+  const mine = String(r.assignedTo || '').split(',').filter(Boolean);
+  const svc = serviceTypeOptions();
+  const past = c ? state.data.Jobs.filter(j => j.contractId === c.id).sort(byDateDesc) : [];
+  v.innerHTML = head(c ? 'Contract' : 'New contract', '#/contracts') + `
+    <div class="card">
+      ${fInput('kClient', 'Client', r.client, { list: 'clientList', ph: 'e.g. Golden Crust Bakery' })}
+      ${fInput('kLoc', 'Branch / location', r.location, { ph: 'e.g. Main branch, Mogoditshane' })}
+      <div class="field"><label for="kService">Type of work</label><input id="kService" type="text" value="${esc(r.service)}" list="svcList" placeholder="Tap one below or type your own" autocomplete="off"><datalist id="svcList">${svc.map(x => `<option value="${esc(x)}">`).join('')}</datalist>${chipRow('kSvcChips', svc, r.service)}</div>
+      ${fArea('kTask', 'What needs doing at each visit', r.task, { rows: 2, ph: 'e.g. Service the deck ovens and check the proover' })}
+      <div class="grid g3 stack">
+        ${fInput('kEvery', 'Every', r.every, { type: 'number', attrs: 'min="1" max="24" inputmode="numeric"' })}
+        ${fSelect('kUnit', 'Weeks or months', ['months', 'weeks'], r.unit || 'months')}
+        ${fInput('kTime', 'Time (optional)', r.time, { type: 'time' })}
+      </div>
+      ${fInput('kNext', c ? 'Next visit' : 'First visit', r.nextDue, { type: 'date' })}
+      <div class="field"><label>Who goes</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${mine.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>
+      ${fInput('kContact', 'Contact at the site (optional)', r.contact, { ph: 'Name and phone number' })}
+      ${fArea('kNotes', 'Notes (optional)', r.notes, { rows: 2, ph: 'Price agreed, gate code, etc.' })}
+      ${fSelect('kActive', 'Status', ['Active', 'Paused'], r.active === 'no' ? 'Paused' : 'Active')}
+      ${clientDatalist()}
+      <div class="btnrow mt"><button class="btn orange" id="kSave">${c ? 'Save' : 'Save contract'}</button>${c ? '<button class="btn danger" id="kDel">Delete</button>' : ''}</div>
+    </div>
+    ${past.length ? `<div class="card"><h2>Visits booked so far</h2><div class="list flat">${past.slice(0, 12).map(j => `<a class="item" href="#/jobs/${j.id}"><div class="main"><div class="t">${esc(fmtDate(j.date))}</div><div class="s">${esc(j.assignedNames || '')}</div></div><div class="r">${jobChip(j)}</div></a>`).join('')}</div></div>` : ''}
+    ${c && c.lastBooked ? `<p class="small muted">Last booked ${esc(fmtDate(c.lastBooked))}. Added by ${esc(c.createdByName || '')}.</p>` : ''}`;
+  const markK = () => { const t = val('kService').toLowerCase(); $$('#kSvcChips .chipbtn').forEach(x => x.classList.toggle('on', !!t && x.dataset.v.toLowerCase() === t)); };
+  $$('#kSvcChips .chipbtn').forEach(ch => ch.onclick = () => { $('#kService').value = ch.dataset.v; markK(); });
+  $('#kService').addEventListener('input', markK);
+  $('#kSave').onclick = e => busy(e.currentTarget, 'Saving…', async () => {
+    const rec = { id: c && c.id, client: val('kClient'), location: val('kLoc'), service: tidyService(val('kService')), task: val('kTask'),
+      every: val('kEvery'), unit: val('kUnit'), nextDue: val('kNext'), time: val('kTime'),
+      assignedTo: $$('.whobox input:checked').map(x => x.value), contact: val('kContact'), notes: val('kNotes'), active: val('kActive') === 'Paused' ? 'no' : 'yes' };
+    const res = await call('saveContract', { record: rec });
+    if(!res.ok) return toast(res.message, true);
+    toast(c ? 'Saved.' : 'Contract saved. Visits will book by themselves.');
+    go('#/contracts');
+  });
+  if($('#kDel')) $('#kDel').onclick = e => confirmDelete('Contracts', c.id, 'this contract (jobs already booked stay on the agenda)', '#/contracts')(e.currentTarget);
+}
 
 // ===================== BOSS DASHBOARD =====================
 const SERIES = { inv:{ c:'var(--s1)', hex:'#257de0', l:'Invoiced' }, col:{ c:'var(--s2)', hex:'#f47230', l:'Collected' }, exp:{ c:'var(--s3)', hex:'#00b894', l:'Expenses' } };
@@ -3579,6 +4111,8 @@ function renderDashboard(v){
     
       <div class="kpi"><div class="l">Jobs done</div><div class="v">${jobsP.length}</div><div class="d">${perLabel}</div></div>
       <div class="kpi"><div class="l">Not invoiced yet</div><div class="v">${d.Jobs.filter(j => isDoneJob(j) && !j.invoiceNo).length}</div><div class="d">Finished jobs with no invoice</div></div>
+      ${(() => { const rj = jobsP.filter(j => Number(j.rating) > 0); const avg = rj.length ? (rj.reduce((t, j) => t + Number(j.rating), 0) / rj.length).toFixed(1) : '–'; return `<div class="kpi"><div class="l">Client rating</div><div class="v">${avg}${rj.length ? ' <span class="stars">★</span>' : ''}</div><div class="d">${rj.length ? rj.length + ' rating' + (rj.length === 1 ? '' : 's') + ', ' + perLabel : 'No ratings yet, ' + perLabel}</div></div>`; })()}
+      ${(() => { const u = d.Jobs.filter(j => j.priority === 'urgent' && PLANNED(j.status)); return `<a class="kpi" href="#/agenda" style="text-decoration:none;color:inherit"><div class="l">Urgent call-outs open</div><div class="v" style="color:${u.length ? 'var(--bad)' : 'inherit'}">${u.length}</div><div class="d">${d.Jobs.filter(j => j.priority === 'urgent' && j.date >= from && j.date <= to).length} breakdowns, ${perLabel}</div></a>`; })()}
       <div class="kpi"><div class="l">Certificates due</div><div class="v">${certRows.length}</div><div class="d">Ending soon or expired</div></div>
     </div>
     <a class="card agtoday" href="#/agenda"><div><b>Today's agenda</b><div class="small muted">${todayJobs.length ? `${todayJobs.length} job${todayJobs.length === 1 ? '' : 's'} booked · ${todayDone} done` : 'Nothing booked yet'}${lateJobs.length ? ` · <span style="color:var(--bad)">${lateJobs.length} not finished from earlier days</span>` : ''}</div></div><span class="btn sm ghost">Open</span></a>
@@ -3614,7 +4148,7 @@ function renderDashboard(v){
 
 // ---------- sample data for demo mode (made-up clients and amounts) ----------
 function seedDemo(){
-  const db = { v:4 };
+  const db = { v:5 };
   const S = Core.createMemStore(db);
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -3732,12 +4266,22 @@ function seedDemo(){
     const t = Core.invoiceTotals(items, 0, true, 14);
     S.insert('Invoices', { id:id(), type:'Quote', number:'Q-' + (qNo++), date:iso(qd), client:cl[0], address:cl[1], vatReg:'', orderNo:'', preparedBy:'Boss', items:JSON.stringify(items), discount:0, vatOn:'yes', vatRate:14, subtotal:t.subtotal, vat:t.vat, total:t.total, notes:'Quote valid for 30 days.', jobId:'', quoteRef:'', status:'Open', createdBy:'u_boss', createdByName:'Boss', createdAt:qd.toISOString(), updatedAt:qd.toISOString() });
   }
+  // a few made-up emails in the demo mailbox, so "Find in Gmail" has something to show
+  const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  db.mailbox = [
+    { from:'Lerato Molefe <accounts@goldencrust.co.bw>', to:'bmes.team26@gmail.com', cc:'', subject:'Golden Crust Bakery Airport Junction oven', body:'The deck oven at Airport Junction is down again.', date: ago(12) },
+    { from:'bmes.team26@gmail.com', to:'accounts@goldencrust.co.bw, manager.aj@goldencrust.co.bw', cc:'', subject:'BMES invoice Golden Crust Bakery Airport Junction', body:'Please find attached invoice.', date: ago(10) },
+    { from:'Kabo <kabo.gamecity@goldencrust.co.bw>', to:'bmes.team26@gmail.com', cc:'noreply@goldencrust.co.bw', subject:'Golden Crust Bakery Game City fridge', body:'Fridge not cooling.', date: ago(40) },
+    { from:'Sunrise Bakery <orders@sunrisebakery.co.bw>', to:'bmes.team26@gmail.com', cc:'', subject:'Sunrise Bakery mixer quote', body:'Please quote for the mixer.', date: ago(25) }
+  ];
   return db;
 }
 
 
 // ---------- start up ----------
 (function(){
+  const rateTok = new URLSearchParams(location.search).get('rate');
+  if(rateTok){ ratingPage(rateTok); return; }   // a client rating a job: no sign in
   $$('img[data-logo]').forEach(i => i.src = LOGO);
   refreshInstall();
   if(DEMO){ $('#demoNote').classList.remove('hidden'); $('#demoStrip').classList.remove('hidden'); }

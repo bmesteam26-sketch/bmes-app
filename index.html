@@ -428,6 +428,22 @@ table.inv-table tr.cat-row td{background:#eef2f8;font-weight:700;text-align:cent
 .urgentbox label.check input{margin-top:2px;flex:none;width:20px;height:20px}
 .urgentbox label.check b{color:#B42318}
 
+.sitebox{background:#eef4ff;color:#0A1F44}
+.sitebox a{font-weight:600}
+
+.portal{max-width:640px;margin:0 auto;padding:0 14px 40px}
+.pohead{display:flex;align-items:center;gap:12px;background:#0A1F44;color:#fff;margin:0 -14px 16px;padding:14px 16px}
+.pohead img{width:44px;height:44px;border-radius:50%;background:#fff}
+.pohead b{display:block;font-size:18px}.pohead span{font-size:12px;opacity:.85}
+.poname{font-size:24px;margin:4px 0 12px;color:#0A1F44}
+.potabs{display:flex;overflow-x:auto;margin:12px 0;width:100%}
+.potabs button{flex:1 0 auto;white-space:nowrap}
+.poh{margin:18px 0 8px;font-size:16px;color:#0A1F44}
+.bankcard{margin-top:12px}.bankcard h3{margin:0 0 6px;font-size:16px}
+.pofoot{margin-top:26px;text-align:center;font-size:13px;color:#667}
+.potabs{flex-wrap:wrap;overflow:visible;gap:4px}
+.potabs button{flex:1 1 30%;font-size:14px;padding:8px 6px}
+
 </style>
 </head>
 <body>
@@ -476,7 +492,7 @@ var CORE_VERSION = 1;
 
 var TABLES = {
   Users: ['id','name','pinHash','salt','role','perms','active','createdAt'],
-  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt','photos','signature','signedBy','signedAt','jobCardNo','priority','afterHours','contractId','rating','ratingComment','ratedAt'],
+  Jobs: ['id','date','client','location','service','description','technicians','status','invoiceNo','notes','createdBy','createdByName','createdAt','updatedAt','assignedTo','assignedNames','time','task','contact','doneAt','photos','signature','signedBy','signedAt','jobCardNo','priority','afterHours','contractId','rating','ratingComment','ratedAt','arrivedAt','arrivedLat','arrivedLng','arrivedAcc','leftAt','leftLat','leftLng','leftAcc'],
   Invoices: ['id','type','number','date','client','address','vatReg','orderNo','preparedBy','items','discount','vatOn','vatRate','subtotal','vat','total','notes','jobId','quoteRef','status','createdBy','createdByName','createdAt','updatedAt','location'],
   Payments: ['id','date','invoiceNo','client','amount','method','reference','notes','createdBy','createdByName','createdAt','updatedAt'],
   Expenses: ['id','date','category','description','supplier','amount','method','jobRef','receiptUrl','createdBy','createdByName','createdAt','updatedAt'],
@@ -548,6 +564,9 @@ var DEFAULT_SETTINGS = {
   workStart: '07:30',
   workEnd: '17:00',
   ratingOn: 'yes',
+  siteGps: 'yes',
+  portalOn: 'yes',
+  portalMessage: 'Hi {client}, here is your own BMES page. You can see your invoices, what is owed, your certificates and our next visits, and download any of them: {link}',
   ratingMessage: 'Hi {client}, thank you for choosing BMES. How did we do on the {service} job on {date}? It takes 10 seconds to rate us: {link}',
   mailFinderUrl: '',
   renewalBody: '{greeting} good team {client}, your {service} certificate ({number}) is valid until {validTo}. To stay compliant we would like to book your next service before then. Please reply with a day and time that suits you.\n\nKind regards,\n{sender}'
@@ -733,7 +752,7 @@ function bootstrap(me, S){
   var log = S.read('EmailLog').sort(function(a, b){ return str(a.at).localeCompare(str(b.at)); });
   log.forEach(function(e){ if(e.client) addClient(e.client, e.location, '', '', e.to); });
   var out = { me: me, settings: settings, data: data, clients: Object.keys(clients).sort().map(function(k){ return clients[k]; }), version: CORE_VERSION };
-  if(me.role === 'boss'){ out.users = S.read('Users').map(publicUser); out.contracts = plain(S.read('Contracts')); out.mailFinder = { url: !!str(settings.mailFinderUrl), code: !!S.getProp('MAILFINDER_SECRET') }; }
+  if(me.role === 'boss'){ out.users = S.read('Users').map(publicUser); out.contracts = plain(S.read('Contracts')); out.mailFinder = { url: !!str(settings.mailFinderUrl), code: !!S.getProp('MAILFINDER_SECRET') }; out.portals = portalList(S); }
   out.emailLog = plain(me.role === 'boss' ? log : log.filter(function(e){ return e.sentBy === me.id; })).slice(-300);
   if(can(me, 'invoices')) out.priceBook = priceBook(allInvoices);
   return out;
@@ -797,6 +816,17 @@ function saveJob(req, me, S){
     contractId: ex ? str(ex.contractId) : '',
     rating: ex ? str(ex.rating) : '', ratingComment: ex ? str(ex.ratingComment) : '', ratedAt: ex ? str(ex.ratedAt) : ''
   };
+  // arriving and leaving the site: time and place from the worker's phone at the moment they tap Start / Mark done
+  ['arrived','left'].forEach(function(k){ ['At','Lat','Lng','Acc'].forEach(function(f){ rec[k + f] = ex ? str(ex[k + f]) : ''; }); });
+  var spot = function(o){
+    if(!o || typeof o !== 'object') return null;
+    var at = str(o.at, 30); if(!/^\d{4}-\d{2}-\d{2}T/.test(at)) at = S.now();
+    var lat = num(o.lat), lng = num(o.lng), has = o.lat !== undefined && o.lat !== '' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+    return { At: at, Lat: has ? String(Math.round(lat * 1e6) / 1e6) : '', Lng: has ? String(Math.round(lng * 1e6) / 1e6) : '', Acc: has ? String(Math.round(num(o.acc))) : '' };
+  };
+  var arr = spot(req.arrive), lft = spot(req.leave);
+  if(arr && !rec.arrivedAt){ rec.arrivedAt = arr.At; rec.arrivedLat = arr.Lat; rec.arrivedLng = arr.Lng; rec.arrivedAcc = arr.Acc; }
+  if(lft && !planned){ rec.leftAt = lft.At; rec.leftLat = lft.Lat; rec.leftLng = lft.Lng; rec.leftAcc = lft.Acc; }
   if(planned && !rec.task) throw UserError('Say what needs doing on this job.');
   // job card: photos and the client's signature
   var photos = []; try { photos = JSON.parse((ex && ex.photos) || '[]'); } catch(e){ photos = []; }
@@ -1430,6 +1460,54 @@ function rateJob(req, S){
   return ok({ thanks: true });
 }
 
+// ---------- client portal: one private link per client showing their own records ----------
+function clientKey(name){ return lc(name).replace(/[^a-z0-9]+/g, ' ').trim(); }
+function portalKeys(S){ try { return JSON.parse(S.getProp('PORTAL_KEYS') || '{}') || {}; } catch(e){ return {}; } }
+function portalList(S){
+  var k = portalKeys(S), out = [];
+  for(var c in k) out.push({ client: k[c].name, made: k[c].made, seen: k[c].seen || '' });
+  return out.sort(function(a, b){ return a.client.localeCompare(b.client); });
+}
+function portalUrl(S, key){ var base = str(readSettings(S).appUrl, 300) || ''; return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'client=' + encodeURIComponent(key); }
+function portalLink(req, me, S){
+  mustBoss(me);
+  var name = need(req.client, 'Client'), ck = clientKey(name);
+  if(!ck) throw UserError('Choose a client.');
+  return S.lock(function(){
+    var keys = portalKeys(S);
+    if(req.off){ delete keys[ck]; S.setProp('PORTAL_KEYS', JSON.stringify(keys)); return ok({ off: true, portals: portalList(S) }); }
+    if(!keys[ck] || req.renew) keys[ck] = { name: name, key: (S.uuid() + S.uuid()).replace(/[^a-zA-Z0-9]/g, '').slice(0, 28), made: S.now(), seen: '' };
+    S.setProp('PORTAL_KEYS', JSON.stringify(keys));
+    var link = portalUrl(S, keys[ck].key), s = readSettings(S);
+    return ok({ link: link, message: fillTpl(s.portalMessage, { client: name, link: link }), portals: portalList(S) });
+  });
+}
+function portalView(req, S){
+  var t = str(req.t, 80), keys = portalKeys(S), ck = null;
+  if(t.length >= 20) for(var c in keys) if(keys[c].key === t) ck = c;
+  var s = readSettings(S);
+  if(!ck || s.portalOn === 'no') throw UserError('This link is no longer active. Ask BMES for a new one.');
+  var mine = function(r){ return clientKey(r.client) === ck; };
+  var invs = decorateInvoices(S.read('Invoices').filter(mine), S.read('Payments'));
+  var nums = {}; invs.forEach(function(i){ if(i.type === 'Invoice') nums[String(i.number)] = 1; });
+  var strip = function(r){ var o = {}; for(var k in r) if(['_row','createdBy','createdByName','createdAt','updatedAt','preparedBy','notes','jobId'].indexOf(k) < 0) o[k] = r[k]; return o; };
+  var today = S.clock().today;
+  var jobs = S.read('Jobs').filter(mine);
+  try { S.lock(function(){ var k2 = portalKeys(S); if(k2[ck]){ k2[ck].seen = S.now(); S.setProp('PORTAL_KEYS', JSON.stringify(k2)); } }); } catch(e){}
+  return ok({
+    client: keys[ck].name,
+    company: { companyName: s.companyName, companyLegal: s.companyLegal, address: s.address, phone: s.phone, email: s.email, bankName: s.bankName, bankAccountName: s.bankAccountName, bankAccountNo: s.bankAccountNo, bankBranch: s.bankBranch, footerLine: s.footerLine },
+    invoices: invs.map(function(i){ var o = strip(i); o.notes = i.notes; return o; }),
+    payments: plain(S.read('Payments').filter(function(p){ return nums[String(p.invoiceNo)]; })).map(function(p){ return { date: p.date, invoiceNo: p.invoiceNo, amount: num(p.amount), method: p.method, reference: p.reference }; }),
+    certificates: plain(S.read('Certificates').filter(mine)).map(strip),
+    done: jobs.filter(function(j){ return !(j.status === 'Scheduled' || j.status === 'In progress'); }).sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).slice(0, 60)
+      .map(function(j){ return { date: j.date, location: j.location, service: j.service, description: j.description, technicians: j.technicians, jobCardNo: j.jobCardNo, rating: j.rating }; }),
+    coming: jobs.filter(function(j){ return (j.status === 'Scheduled' || j.status === 'In progress') && String(j.date) >= today; }).sort(function(a, b){ return String(a.date).localeCompare(String(b.date)); })
+      .map(function(j){ return { date: j.date, time: j.time, location: j.location, service: j.service, task: j.task }; }),
+    contracts: S.read('Contracts').filter(function(c){ return mine(c) && c.active !== 'no'; }).map(function(c){ return { location: c.location, service: c.service, every: c.every, unit: c.unit, nextDue: c.nextDue }; })
+  });
+}
+
 // ---------- searching a second Gmail (the boss's own) through a small script on that account ----------
 function mailFinderSetup(req, me, S){
   mustBoss(me);
@@ -1524,6 +1602,7 @@ function handle(req, S){
     if(a === 'login') return login(req, S);
     if(a === 'rateInfo') return rateInfo(req, S);
     if(a === 'rate') return rateJob(req, S);
+    if(a === 'portal') return portalView(req, S);
     var me = auth(req.token, S);
     if(!me) return fail('Please sign in again.', 'auth');
     if(a === 'bootstrap') return ok(bootstrap(me, S));
@@ -1531,6 +1610,7 @@ function handle(req, S){
     if(a === 'getJobImages') return getJobImages(req, me, S);
     if(a === 'findEmails') return findEmails(req, me, S);
     if(a === 'rateLink') return rateLink(req, me, S);
+    if(a === 'portalLink') return portalLink(req, me, S);
     if(a === 'mailFinder') return mailFinderSetup(req, me, S);
     if(a === 'automation'){ var res = automationAction(req, me, S); S.flush && S.flush(); res.state = bootstrap(me, S); return res; }
     if(WRITE_ACTIONS[a]){
@@ -1656,6 +1736,8 @@ async function busy(btn, label, fn){
 
 // ---------- icons ----------
 const ICONS = {
+  pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   wa:'<path d="M3.5 20.5l1.2-4.1A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 8.5c.3 2.6 2.4 5 5 5.6l1.3-1.3 2 1-.4 1.7c-4.3.4-8.6-3.7-8.4-8l1.7-.5 1 2z"/>',
   alert:'<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/>',
   star:'<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1.1 6.2L12 17.4 6.4 20.3l1.1-6.2L3 9.7l6.2-.9z"/>',
@@ -2709,7 +2791,7 @@ function jobCardDocHTML(j, images, s){
     <hr class="inv-divider">
     <div class="inv-top"><div><div class="doc-title" style="color:var(--inv-orange);font-size:22px;font-weight:800">JOB CARD</div></div>
       <div class="doc-meta"><div>Job card No: ${esc(j.jobCardNo || '—')}</div><div>Date: ${esc((j.date||'').replace(/-/g,'/'))}${j.time ? ' ' + esc(j.time) : ''}</div>${j.invoiceNo ? `<div>Invoice No: ${esc(j.invoiceNo)}</div>` : ''}</div></div>
-    <table class="jc-table">${row('Customer', j.client)}${row('Branch / address', j.location)}${row('Contact', j.contact)}${row('Type of work', j.service)}${row('Technician(s)', j.technicians || j.assignedNames)}</table>
+    <table class="jc-table">${row('Customer', j.client)}${row('Branch / address', j.location)}${row('Contact', j.contact)}${row('Type of work', j.service)}${row('Technician(s)', j.technicians || j.assignedNames)}${j.arrivedAt || j.leftAt ? row('Time on site', [j.arrivedAt ? 'Arrived ' + hm(j.arrivedAt) : '', j.leftAt ? 'left ' + hm(j.leftAt) : '', onSiteMins(j) !== null ? '(' + durText(onSiteMins(j)) + ')' : ''].filter(Boolean).join(', ')) : ''}</table>
     ${j.task ? `<div class="jc-h">Work requested</div><div class="jc-box">${esc(j.task)}</div>` : ''}
     <div class="jc-h">Work done</div><div class="jc-box">${esc(j.description || '')}</div>
     ${j.notes ? `<div class="jc-h">Notes</div><div class="jc-box">${esc(j.notes)}</div>` : ''}
@@ -2761,9 +2843,46 @@ function waText(name, day, jobs){
   const lines = jobs.map((j, i) => `${i + 1}. ${j.time || 'Any time'}  ${j.client}${j.location ? ' (' + j.location + ')' : ''}\n   ${j.task}${j.contact ? '\n   Contact: ' + j.contact : ''}`);
   return `Hi ${name.split(' ')[0]}, your BMES jobs for ${dayLong(day)}:\n\n${lines.join('\n\n')}\n\nMark each one done in the BMES app when finished.`;
 }
+// time and place on site: read once from the phone when Start or Mark done is tapped (never tracked in between)
+const gpsOn = () => (state.settings || {}).siteGps !== 'no';
+function siteSpot(){
+  const at = new Date().toISOString();
+  if(!gpsOn() || !navigator.geolocation) return Promise.resolve({ at });
+  return new Promise(res => {
+    let done = false; const fin = o => { if(!done){ done = true; res(o); } };
+    setTimeout(() => fin({ at }), 9000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        p => fin({ at, lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+        () => fin({ at }), { enableHighAccuracy: true, timeout: 8500, maximumAge: 60000 });
+    } catch(e){ fin({ at }); }
+  });
+}
+// what to send with a save: arriving when a booked job starts, leaving when it is finished
+async function siteStamp(before, after){
+  const was = before ? before.status : '', now = after.status, out = {};
+  if(!before || !PLANNED(was)) return out;
+  if(now === 'In progress' && !before.arrivedAt) out.arrive = await siteSpot();
+  if(!PLANNED(now)){
+    const sp = await siteSpot();
+    out.leave = sp;
+  }
+  return out;
+}
+const hm = iso => { const d = new Date(iso); return isNaN(d) ? '' : ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+function onSiteMins(j){ if(!j.arrivedAt || !j.leftAt) return null; const m = Math.round((new Date(j.leftAt) - new Date(j.arrivedAt)) / 60000); return m >= 0 && m < 60 * 24 * 3 ? m : null; }
+const durText = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+const mapLink = (lat, lng, label) => lat ? ` <a href="https://www.google.com/maps?q=${encodeURIComponent(lat + ',' + lng)}" target="_blank" rel="noopener">${label || 'map'}</a>` : '';
+function siteBox(j){
+  if(!j || (!j.arrivedAt && !j.leftAt)) return '';
+  const m = onSiteMins(j), parts = [];
+  if(j.arrivedAt) parts.push('Arrived ' + hm(j.arrivedAt) + (String(j.arrivedAt).slice(0,10) !== j.date ? ' on ' + fmtDate(String(j.arrivedAt).slice(0,10)) : '') + (j.arrivedLat ? mapLink(j.arrivedLat, j.arrivedLng, '(see where)') : ' (no location)'));
+  if(j.leftAt) parts.push('left ' + hm(j.leftAt) + (j.leftLat ? mapLink(j.leftLat, j.leftLng, '(see where)') : ' (no location)'));
+  return `<div class="notice sitebox">${icon('pin','style="width:16px;height:16px;vertical-align:-3px"')} ${parts.join(', ')}.${m !== null ? ` <b>${durText(m)} on site.</b>` : (j.arrivedAt && !j.leftAt && PLANNED(j.status) ? ' Still on site.' : '')}</div>`;
+}
 async function quickJob(j, patch, msg){
   const rec = Object.assign({}, j, patch, { assignedTo: assignees(j) });
-  const res = await call('saveJob', { record: rec });
+  const res = await call('saveJob', Object.assign({ record: rec }, await siteStamp(j, rec)));
   if(!res.ok) toast(res.message, true); else toast(msg);
   return res;
 }
@@ -2775,7 +2894,7 @@ function agendaRow(j, o){
   return `<div class="item agrow${j.priority === 'urgent' && PLANNED(j.status) ? ' urgent' : ''}" data-go="${j.id}">
     <div class="agtime">${esc(j.time || 'Any time')}</div>
     <div class="main"><div class="t">${esc(j.client)}${urgentTag(j)}${pendingTag(j)}</div><div class="s wrap">${esc(j.task)}</div>
-      <div class="s">${[j.location, o.showWho ? (j.assignedNames || 'Not assigned') : '', o.showDate ? fmtDate(j.date) : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
+      <div class="s">${[j.location, o.showWho ? (j.assignedNames || 'Not assigned') : '', o.showDate ? fmtDate(j.date) : '', j.status === 'In progress' && j.arrivedAt ? 'On site since ' + hm(j.arrivedAt) : (onSiteMins(j) !== null ? durText(onSiteMins(j)) + ' on site' : '')].filter(Boolean).map(esc).join(' · ')}</div></div>
     <div class="r">${jobChip(j)}${act ? `<div style="margin-top:6px">${act}</div>` : ''}</div></div>`;
 }
 
@@ -3014,6 +3133,7 @@ function jobForm(v, id, q){
     formBody = `${j && j.invoiceNo ? `<div class="notice good">Invoiced on invoice ${esc(j.invoiceNo)}.</div>` : ''}
       ${q.finish === '1' ? '<div class="notice">Tap what you did (or type it), then save to mark the job done.</div>' : ''}
       ${urgentNew ? '<div class="notice bad"><b>Emergency call-out.</b> Saving this emails the boss straight away. Fill in the client, what is wrong and who is going.</div>' : ''}${ratingBox}
+      ${siteBox(j)}
       ${dateStatus}${urgentField}${clientField}${locTime}${svcField}
       ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
       ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
@@ -3065,7 +3185,7 @@ function jobForm(v, id, q){
       assignedTo: boss && $('.whobox') ? $$('.whobox input:checked').map(x => x.value) : assigned,
       description: val('jDesc'), technicians: val('jTech'), notes: val('jNotes'),
       priority: $('#jUrgent') ? ($('#jUrgent').checked ? 'urgent' : '') : undefined, afterHours: $('#jAfter') ? ($('#jAfter').checked ? 'yes' : '') : undefined };
-    const res = await call('saveJob', Object.assign({ record: rec }, card.payload()));
+    const res = await call('saveJob', Object.assign({ record: rec }, card.payload(), await siteStamp(j, rec)));
     if(!res.ok){ if(quick && /date|technician/i.test(res.message) && $('#more')) $('#more').open = true; return toast(res.message, true); }
     const pl = PLANNED(res.record.status);
     if(again){ UI.lastLog = { date: rec.date, technicians: rec.technicians }; toast('Saved. Next job.'); return go('#/jobs/new?n=' + Date.now()); }
@@ -3152,7 +3272,7 @@ function invoiceView(v, id){
         <dl class="kv"><dt>Client</dt><dd>${esc(inv.client)}</dd>${(inv.location || inv.address) ? `<dt>Branch</dt><dd>${esc(inv.location || inv.address)}</dd>` : ''}<dt>Date</dt><dd>${esc(fmtDate(inv.date))}</dd><dt>Total</dt><dd>${money(inv.total)}</dd>
         ${inv.type === 'Invoice' ? `<dt>Paid</dt><dd>${money(inv.paid)}</dd><dt>Balance</dt><dd>${money(inv.balance)}</dd>` : `<dt>Status</dt><dd>${esc(inv.status)}</dd>`}
         <dt>Made by</dt><dd>${esc(inv.createdByName)}</dd></dl>
-        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a><button class="btn wa" data-wa="invoice" data-id="${inv.id}">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button>` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="pdfBtn">Download PDF</button>${mineOrBoss ? `<a class="btn" href="#/email?kind=invoice&id=${inv.id}">Email</a><button class="btn wa" data-wa="invoice" data-id="${inv.id}">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button>${isBoss() ? `<button class="btn ghost" data-portal="${esc(inv.client)}">${icon('link','style="width:16px;height:16px"')} Client page</button>` : ''}` : ''}<button class="btn ghost" id="printBtn">Print</button></div>
         ${emailedLine(inv.id)}${reminderLine(inv.id)}
         <div class="btnrow mt">
           ${inv.type === 'Invoice' && inv.status !== 'Paid' && can('payments') ? `<a class="btn ghost" href="#/payments/new?inv=${encodeURIComponent(inv.number)}">Record payment</a>` : ''}
@@ -3590,7 +3710,7 @@ route('statements', (v, p, q) => {
         <div class="field"><label for="sClient">Client</label><select id="sClient">${opt('', o.client, 'Choose a client…')}${names.map(n => opt(n, o.client, n + (owing[n] > 0 ? ' · owes ' + money(owing[n]) : ''))).join('')}</select></div>
         <div class="grid g3">${fInput('sDate', 'Statement date', o.stDate, { type:'date' })}${fInput('sFrom', 'Period from (optional)', o.from, { type:'date' })}${fInput('sTo', 'Period to (optional)', o.to, { type:'date' })}</div>
         <label class="check"><input type="checkbox" id="sPaid" ${o.showPaid ? 'checked' : ''}> Include invoices already paid</label>
-        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn" id="sMail">Email</button><button class="btn wa" id="sWa">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button><button class="btn ghost" id="sPrint">Print</button></div>
+        <div class="btnrow mt"><button class="btn orange" id="sPdf">Download PDF</button><button class="btn" id="sMail">Email</button><button class="btn wa" id="sWa">${icon('wa','style="width:18px;height:18px"')} WhatsApp</button><button class="btn ghost" id="sPrint">Print</button><button class="btn ghost" id="sPortal">${icon('link','style="width:16px;height:16px"')} Client page link</button></div>
         <p class="small muted mt">Invoices and payments come straight from what's been recorded, so there's nothing to type in.</p>
       </div>
       <div id="sPrev" class="mt"></div>
@@ -3610,6 +3730,7 @@ route('statements', (v, p, q) => {
   draw();
   $('#sPdf').onclick = e => { if(!o.client) return toast('Pick a client first.', true); busy(e.currentTarget, 'Making PDF…', () => exportPDF(html, statementPdf(o))); };
   $('#sMail').onclick = () => { if(!o.client) return toast('Pick a client first.', true); go('#/email?kind=statement'); };
+  $('#sPortal').onclick = e => { if(!val('sClient')) return toast('Pick a client first.', true); sharePortal(val('sClient'), e.currentTarget); };
   $('#sWa').onclick = e => { if(!o.client) return toast('Pick a client first.', true); shareWhatsApp('statement', '', e.currentTarget); };
   $('#sPrint').onclick = () => { if(!o.client) return toast('Pick a client first.', true); printDoc(html); };
 });
@@ -3748,6 +3869,15 @@ route('settings', (v) => {
         ${sel('ratingOn','Show "Ask the client for a rating" on finished jobs',[['yes','Yes'],['no','No']])}
         ${A('ratingMessage','Message sent with the link',{ rows:4 })}
         <p class="small muted" style="margin-top:-4px">{client}, {service}, {date} and {link} fill in by themselves. The client taps the link, picks 1 to 5 stars and can leave a note. Anything 3 stars or less is emailed to you.</p></div>` : ''}
+      ${s.siteGps != null ? `<div class="card"><h2>Arriving and leaving site</h2>
+        ${sel('siteGps','Save the time and place when a worker taps Start and Mark done',[['yes','Yes'],['no','No, time only']])}
+        <p class="small muted" style="margin-top:-4px">The phone's location is read once at each tap, never in between, and the phone asks the worker's permission the first time. It shows on the job, the agenda and the job card.</p></div>` : ''}
+      ${s.portalOn != null ? `<div class="card" id="poCard"><h2>Client pages</h2>
+        ${sel('portalOn','Client page links work',[['yes','Yes'],['no','No, switch all of them off']])}
+        ${A('portalMessage','Message sent with the link',{ rows:3 })}
+        <p class="small muted" style="margin-top:-4px">Make a client's link from Statements or from one of their invoices. They see only their own invoices, payments, certificates, work done and coming visits, and can download the PDFs.</p>
+        ${(state.portals || []).length ? `<div class="list flat">${state.portals.map(x => `<div class="item"><div class="main"><div class="t">${esc(x.client)}</div><div class="s">Made ${esc(fmtDate(String(x.made).slice(0,10)))}${x.seen ? ', last opened ' + esc(fmtDate(String(x.seen).slice(0,10))) : ', not opened yet'}</div></div><div class="r"><button class="btn sm ghost" data-pooff="${esc(x.client)}">Turn off</button></div></div>`).join('')}</div>` : '<p class="small muted">No client links made yet.</p>'}
+      </div>` : ''}
       ${s.mailFinderUrl != null ? `<div class="card" id="mfCard"><h2>Find emails in kachikaus@gmail.com too</h2>
         <p class="small">When you tap "Find email" on the email screen, the app looks in the BMES Gmail. To also look in your own Gmail, install the small MailFinder script on that account once (the steps are at the top of MailFinder.gs), then paste its link here. Only email addresses come back, never the emails themselves.</p>
         <div class="field"><label>Secret code for MailFinder.gs</label><input class="input" id="mfCode" readonly value="" placeholder="Tap Show code" style="width:100%;font-family:monospace;font-size:13px" onclick="this.select()"><div class="btnrow" style="margin-top:8px"><button class="btn ghost" id="mfShow">Show code</button><button class="btn ghost" id="mfCopy">Copy</button></div><div class="hint">Paste this into MailFinder.gs where it says PASTE THE CODE. Keep it private.</div></div>
@@ -3787,6 +3917,7 @@ route('settings', (v) => {
     $('#mfOut').innerHTML = t ? (t.ok ? `<div class="notice good">Working. Connected to ${esc(t.owner || 'the second Gmail')}${t.found ? ', found ' + t.found + ' address' + (t.found === 1 ? '' : 'es') + ' in a test search' : ''}.</div>` : `<div class="notice bad">${esc(t.message)}<br>Check the code in MailFinder.gs matches the one above, and that it was deployed with access for Anyone.</div>`)
       : payload.url !== undefined ? '<div class="notice">Saved.</div>' : '';
   });
+  $$('[data-pooff]').forEach(b => b.onclick = () => { if(confirm('Turn off the client page link for ' + b.dataset.pooff + '? The link they have stops working.')) busy(b, '…', async () => { const r = await rawCall('portalLink', { client: b.dataset.pooff, off: true }); if(!r.ok) return toast(r.message || 'Needs a connection.', true); if(serverState) serverState.portals = r.portals; state.portals = r.portals; toast('Link turned off.'); render(); }); });
   if($('#mfCopy')) $('#mfCopy').onclick = async () => { const c = $('#mfCode').value; if(!c) return toast('Tap Show code first.', true); try { await navigator.clipboard.writeText(c); toast('Code copied.'); } catch(e){ $('#mfCode').select(); toast('Press and hold the code to copy it.'); } };
   if($('#mfShow')) $('#mfShow').onclick = e => mf({}, e.currentTarget, 'Getting…');
   if($('#mfSave')) $('#mfSave').onclick = e => mf({ url: val('mfUrl'), test: !!val('mfUrl') }, e.currentTarget, 'Testing…');
@@ -3837,7 +3968,7 @@ async function askRating(j){
 async function ratingPage(token){
   const box = document.body;
   document.title = 'Rate BMES';
-  box.innerHTML = `<div class="ratepage"><div class="ratecard"><img src="${LOGO}" alt="BMES" style="width:72px;height:72px;border-radius:50%"><div id="rateBody"><p class="muted">Loading…</p></div></div></div>`;
+  box.innerHTML = `<div class="ratepage"><div class="ratecard"><img src="${LOGO}" alt="BMES" style="width:72px;height:72px;border-radius:50%"><div id="rateBody"><p class="muted">Loading…</p></div></div></div><div id="toast" role="status" aria-live="polite"></div>`;
   const body = $('#rateBody');
   const info = await rawCall('rateInfo', { t: token });
   if(info.netError) return body.innerHTML = '<p>Could not connect. Check your internet and open the link again.</p>';
@@ -3859,6 +3990,22 @@ async function ratingPage(token){
     if(!r.ok){ $('#rateSend').disabled = false; return toast(r.message || 'Could not send. Try again.', true); }
     body.innerHTML = `<h1>Thank you!</h1><p>${stars >= 4 ? "We're glad you're happy with the work." : "Sorry it wasn't better. The boss will see your note and get back to you."}</p><p class="small muted">BMES${info.phone ? ' · ' + esc(info.phone) : ''}</p>`;
   };
+}
+
+
+// ---------- client page links ----------
+document.addEventListener('click', e => { const b = e.target.closest('[data-portal]'); if(b){ e.preventDefault(); sharePortal(b.dataset.portal, b); } });
+async function sharePortal(client, btn){
+  const run = async () => {
+    const r = await rawCall('portalLink', { client });
+    if(r.netError) return toast('Making a client link needs a connection.', true);
+    if(!r.ok) return toast(r.message, true);
+    if(serverState) serverState.portals = r.portals; state.portals = r.portals;
+    if(navigator.share){ try { await navigator.share({ text: r.message }); return; } catch(err){ if(err && err.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(r.link); toast('Link copied. Paste it in WhatsApp or an email.'); }
+    catch(e){ window.open('https://wa.me/?text=' + encodeURIComponent(r.message), '_blank', 'noopener'); }
+  };
+  return btn ? busy(btn, 'Making link…', run) : run();
 }
 
 // ===================== SERVICE CONTRACTS =====================
@@ -3932,6 +4079,66 @@ function contractForm(v, id, q){
     go('#/contracts');
   });
   if($('#kDel')) $('#kDel').onclick = e => confirmDelete('Contracts', c.id, 'this contract (jobs already booked stay on the agenda)', '#/contracts')(e.currentTarget);
+}
+
+// ===================== CLIENT PAGE =====================
+// What a client sees when they open their private link (?client=...). No sign in.
+async function portalPage(token){
+  document.title = 'BMES client page';
+  document.body.innerHTML = `<div class="portal"><header class="pohead"><img src="${LOGO}" alt="BMES"><div><b>BMES</b><span>Bakery Maintenance &amp; Electrical Solutions</span></div></header><main id="poMain"><p class="muted" style="padding:30px 0;text-align:center">Loading your page…</p></main></div><div id="toast" role="status" aria-live="polite"></div><div id="pdfStage" aria-hidden="true"></div>`;
+  const main = $('#poMain');
+  const P = await rawCall('portal', { t: token });
+  if(P.netError) return main.innerHTML = '<div class="card"><p>Could not connect. Check your internet and open the link again.</p></div>';
+  if(!P.ok) return main.innerHTML = `<div class="card"><p>${esc(P.message)}</p></div>`;
+  const S = P.company, today = todayISO();
+  const invs = P.invoices.filter(i => i.type === 'Invoice').sort((a, b) => b.date.localeCompare(a.date));
+  const quotes = P.invoices.filter(i => i.type === 'Quote').sort((a, b) => b.date.localeCompare(a.date));
+  const certs = P.certificates.slice().sort((a, b) => String(b.issueDate).localeCompare(String(a.issueDate)));
+  const owed = invs.reduce((t, i) => t + Math.max(i.balance, 0), 0);
+  const branches = [...new Set(invs.map(i => i.location).concat(P.done.map(j => j.location)).filter(Boolean))].sort();
+  let branch = '', tab = owed > 0.005 ? 'owed' : 'invoices';
+  const inB = x => !branch || x.location === branch;
+  const statusChip = i => `<span class="chip ${i.status === 'Paid' ? 'good' : i.status === 'Part paid' ? 'warn' : 'bad'}">${esc(i.status)}</span>`;
+  const certEnd = c => c.validTo ? (c.validTo < today ? `<span class="chip bad">Ended ${esc(fmtDate(c.validTo))}</span>` : `<span class="chip good">Valid to ${esc(fmtDate(c.validTo))}</span>`) : '';
+  const invRow = i => `<div class="item"><div class="main"><div class="t">${i.type === 'Quote' ? 'Quote Q-' : 'Invoice '}${esc(i.number)}${i.location ? ' <span class="muted">' + esc(i.location) + '</span>' : ''}</div>
+      <div class="s">${esc(fmtDate(i.date))} · ${money(i.total)}${i.type === 'Invoice' && i.balance > 0.005 && i.paid > 0 ? ' · ' + money(i.balance) + ' still to pay' : ''}</div></div>
+      <div class="r">${i.type === 'Invoice' ? statusChip(i) : ''}<button class="btn sm ghost" data-doc="inv" data-id="${esc(i.id)}" style="margin-top:6px">PDF</button></div></div>`;
+  const every = c => 'every ' + (Number(c.every) === 1 ? (c.unit === 'weeks' ? 'week' : 'month') : c.every + ' ' + c.unit);
+  const draw = () => {
+    const I = invs.filter(inB), unpaid = I.filter(i => i.balance > 0.005), Q = quotes.filter(inB), D = P.done.filter(inB), C = P.coming.filter(inB), K = P.contracts.filter(inB);
+    const owedB = unpaid.reduce((t, i) => t + i.balance, 0);
+    const tabs = [['owed', 'To pay' + (unpaid.length ? ' (' + unpaid.length + ')' : '')], ['invoices', 'Invoices'], ['certs', 'Certificates'], ['work', 'Work done'], ['visits', 'Coming up']];
+    let body = '';
+    if(tab === 'owed') body = unpaid.length
+      ? `<div class="list">${unpaid.map(invRow).join('')}</div><div class="card bankcard"><h3>How to pay</h3><p>Bank: ${esc(S.bankName)}<br>Account name: ${esc(S.bankAccountName)}<br>Account number: <b>${esc(S.bankAccountNo)}</b><br>Branch: ${esc(S.bankBranch)}</p><p class="small muted">Please use the invoice number as the reference.</p></div>`
+      : '<div class="card"><p>Nothing to pay. Thank you!</p></div>';
+    if(tab === 'invoices') body = (I.length ? `<div class="list">${I.map(invRow).join('')}</div>` : '<div class="card"><p>No invoices yet.</p></div>') +
+      (Q.length ? `<h3 class="poh">Quotes</h3><div class="list">${Q.slice(0, 20).map(invRow).join('')}</div>` : '');
+    if(tab === 'certs') body = certs.length ? `<div class="list">${certs.map(c => `<div class="item"><div class="main"><div class="t">${esc(c.subtitle || c.title || 'Certificate')}</div><div class="s">${esc(c.number)} · issued ${esc(fmtDate(c.issueDate))}</div></div><div class="r">${certEnd(c)}<button class="btn sm ghost" data-doc="cert" data-id="${esc(c.id)}" style="margin-top:6px">PDF</button></div></div>`).join('')}</div>` : '<div class="card"><p>No certificates yet.</p></div>';
+    if(tab === 'work') body = D.length ? `<div class="list">${D.map(j => `<div class="item"><div class="main"><div class="t">${esc(j.service || 'Work')}${j.location ? ' <span class="muted">' + esc(j.location) + '</span>' : ''}</div><div class="s wrap">${esc(j.description || '')}</div><div class="s">${esc(fmtDate(j.date))}${j.technicians ? ' · ' + esc(j.technicians) : ''}${j.jobCardNo ? ' · job card ' + esc(j.jobCardNo) : ''}</div></div>${j.rating ? `<div class="r"><span class="stars">${'★'.repeat(Number(j.rating))}</span></div>` : ''}</div>`).join('')}</div>` : '<div class="card"><p>No finished work to show yet.</p></div>';
+    if(tab === 'visits') body = (C.length ? `<div class="list">${C.map(j => `<div class="item"><div class="main"><div class="t">${esc(fmtDate(j.date))}${j.time ? ' at ' + esc(j.time) : ''}</div><div class="s">${esc(j.service || '')}${j.location ? ' · ' + esc(j.location) : ''}</div><div class="s wrap">${esc(j.task || '')}</div></div></div>`).join('')}</div>` : '<div class="card"><p>No visits booked at the moment.</p></div>') +
+      (K.length ? `<h3 class="poh">Service contracts</h3><div class="list">${K.map(c => `<div class="item"><div class="main"><div class="t">${esc(c.service || 'Service')}${c.location ? ' <span class="muted">' + esc(c.location) + '</span>' : ''}</div><div class="s">${esc(every(c))} · next visit ${esc(fmtDate(c.nextDue))}</div></div></div>`).join('')}</div>` : '');
+    main.innerHTML = `<h1 class="poname">${esc(P.client)}</h1>
+      <div class="kpis"><div class="kpi"><div class="l">To pay</div><div class="v" style="color:${owedB > 0.005 ? 'var(--bad)' : 'inherit'}">${money(owedB)}</div><div class="d">${unpaid.length ? unpaid.length + ' invoice' + (unpaid.length === 1 ? '' : 's') : 'All paid up'}</div></div>
+        <div class="kpi"><div class="l">Next visit</div><div class="v" style="font-size:20px">${C[0] ? esc(fmtDate(C[0].date)) : K[0] ? esc(fmtDate(K.map(c => c.nextDue).sort()[0])) : '–'}</div><div class="d">${C[0] ? esc(C[0].service || 'Booked') : K[0] ? 'Contract visit' : 'None booked'}</div></div></div>
+      ${branches.length > 1 ? `<div class="chips" style="margin:10px 0">${['', ...branches].map(b => `<button class="chipbtn ${b === branch ? 'on' : ''}" data-br="${esc(b)}">${esc(b || 'All branches')}</button>`).join('')}</div>` : ''}
+      <div class="seg potabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+      ${body}
+      ${I.length ? `<button class="btn ghost" id="poStmt" style="width:100%;margin-top:14px">Download a statement of all invoices</button>` : ''}
+      <footer class="pofoot">Questions? Call ${esc(S.phone)}${S.email ? ' or email <a href="mailto:' + esc(S.email) + '">' + esc(S.email) + '</a>' : ''}.</footer>`;
+    $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+    $$('[data-br]').forEach(b => b.onclick = () => { branch = b.dataset.br; draw(); });
+    $$('[data-doc]').forEach(b => b.onclick = () => busy(b, '…', async () => {
+      if(b.dataset.doc === 'inv'){ const i = P.invoices.find(x => x.id === b.dataset.id); await exportPDF(invoiceDocHTML(i, S), invoicePdf(i)); }
+      else { const c = P.certificates.find(x => x.id === b.dataset.id); await exportPDF(certDocHTML(c, S), certPdf(c)); }
+    }));
+    if($('#poStmt')) $('#poStmt').onclick = e => busy(e.currentTarget, 'Making PDF…', async () => {
+      const inv = I.slice().sort((a, b) => a.date.localeCompare(b.date)), nums = new Set(inv.map(i => String(i.number)));
+      const o = { client: P.client + (branch ? ' (' + branch + ')' : ''), stDate: today, from: '', to: '', invoices: inv, payments: P.payments.filter(p => nums.has(String(p.invoiceNo))).sort((a, b) => a.date.localeCompare(b.date)) };
+      await exportPDF(statementDocHTML(o, S), statementPdf(o));
+    });
+  };
+  draw();
 }
 
 // ===================== BOSS DASHBOARD =====================
@@ -4282,6 +4489,8 @@ function seedDemo(){
 (function(){
   const rateTok = new URLSearchParams(location.search).get('rate');
   if(rateTok){ ratingPage(rateTok); return; }   // a client rating a job: no sign in
+  const portalTok = new URLSearchParams(location.search).get('client');
+  if(portalTok){ portalPage(portalTok); return; }   // a client's own page: no sign in
   $$('img[data-logo]').forEach(i => i.src = LOGO);
   refreshInstall();
   if(DEMO){ $('#demoNote').classList.remove('hidden'); $('#demoStrip').classList.remove('hidden'); }

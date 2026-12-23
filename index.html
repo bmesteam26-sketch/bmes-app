@@ -262,10 +262,10 @@ details.more .morebody{padding-bottom:4px}
 .jc-doc .jc-table td{padding:7px 10px;border:1px solid #D9D4C8}
 .jc-doc .jc-h{font-weight:800;color:var(--inv-navy);margin:16px 0 6px;font-size:13.5px;text-transform:uppercase;letter-spacing:.04em}
 .jc-doc .jc-box{border:1px solid #D9D4C8;border-radius:6px;padding:10px 12px;white-space:pre-wrap;min-height:40px}
-.jc-doc .jc-photos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.jc-doc .jc-photos{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .jc-doc figure{margin:0}
-.jc-doc figure img{width:100%;height:250px;object-fit:cover;border-radius:6px;border:1px solid #D9D4C8;display:block}
-.jc-doc figcaption{font-size:12px;color:#6b7280;margin-top:4px}
+.jc-doc figure img{width:100%;height:170px;object-fit:cover;border-radius:6px;border:1px solid #D9D4C8;display:block}
+.jc-doc figcaption{font-size:11.5px;color:#6b7280;margin-top:3px;height:16px}
 .jc-doc .jc-sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:26px;align-items:end}
 .jc-doc .jc-sigimg{height:80px;max-width:100%;display:block;border-bottom:1px solid var(--inv-navy)}
 /* ---------- team ranking ---------- */
@@ -2316,19 +2316,21 @@ async function exportPDF(html, opts){
     if(total <= pagePx){
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.97), 'JPEG', 0, 0, pw, total / pxPerPt);
     } else {
-      const safe = breaks.map(v => v * scale);
+      // phones can quietly draw a smaller picture than asked, so measure the real ratio
+      const k = total / h, safe = breaks.map(v => v * k);
       let start = 0, first = true;
       while(start < total - 1){
-        const maxEnd = Math.min(start + pagePx, total);
+        const pad = first ? 0 : 30 * pxPerPt;   // a top margin on the second page onwards
+        const maxEnd = Math.min(start + pagePx - pad, total);
         let end = safe.reduce((best, v) => (v > start && v <= maxEnd && v > best) ? v : best, start);
         if(end <= start) end = maxEnd;
-        if(total - start < 8 * scale) break; // only a blank sliver left
+        if(total - start < 8 * k) break; // only a blank sliver left
         const c = document.createElement('canvas');
         c.width = canvas.width; c.height = end - start;
         const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(canvas, 0, start, canvas.width, end - start, 0, 0, canvas.width, end - start);
         if(!first) pdf.addPage();
-        pdf.addImage(c.toDataURL('image/jpeg', 0.97), 'JPEG', 0, 0, pw, (end - start) / pxPerPt);
+        pdf.addImage(c.toDataURL('image/jpeg', 0.97), 'JPEG', 0, pad / pxPerPt, pw, (end - start) / pxPerPt);
         first = false; start = end;
       }
     }
@@ -2799,14 +2801,14 @@ function jobCardDocHTML(j, images, s){
     ${j.task ? `<div class="jc-h">Work requested</div><div class="jc-box">${esc(j.task)}</div>` : ''}
     <div class="jc-h">Work done</div><div class="jc-box">${esc(j.description || '')}</div>
     ${j.notes ? `<div class="jc-h">Notes</div><div class="jc-box">${esc(j.notes)}</div>` : ''}
-    ${photos.length ? `<div class="jc-h">Photos</div><div class="jc-photos">${photos.map(p => `<figure><img src="${img(p.id)}" alt=""><figcaption>${esc(p.label)}</figcaption></figure>`).join('')}</div>` : ''}
+    ${['Before', 'After'].concat([...new Set(photos.map(p => p.label))].filter(l => l !== 'Before' && l !== 'After')).map(lab => { const ps = photos.filter(p => p.label === lab); return ps.length ? `<div class="jc-h">${esc(lab)} photos</div><div class="jc-photos">${ps.map((p, i) => `<figure><img src="${img(p.id)}" alt=""><figcaption>${esc(lab)} ${i + 1}</figcaption></figure>`).join('')}</div>` : ''; }).join('')}
     <div class="jc-sign"><div><div class="jc-h" style="margin-top:0">Customer signature</div>
       ${j.signature && img(j.signature) ? `<img src="${img(j.signature)}" alt="Signature" class="jc-sigimg">` : '<div class="sig-line"></div>'}
       <div class="sig-label">${j.signedBy ? esc(j.signedBy) + (j.signedAt ? ' · ' + esc(fmtDate(String(j.signedAt).slice(0,10))) : '') : 'Name and date'}</div></div>
       <div><div class="jc-h" style="margin-top:0">Technician</div><div class="sig-line"></div><div class="sig-label">${esc(j.technicians || j.assignedNames || '')}</div></div></div>
   </div>`;
 }
-function jobCardPdfOpts(j){ return { width:800, filename: ['BMES', 'Job-card', j.jobCardNo, j.client, j.location, (j.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf', breaks:'.jc-table tr, .jc-h, .jc-box, figure, .jc-sign, .inv-top' }; }
+function jobCardPdfOpts(j){ return { width:800, filename: ['BMES', 'Job-card', j.jobCardNo, j.client, j.location, (j.date||'').replace(/-/g,'')].filter(Boolean).map(safeName).filter(Boolean).join('_') + '.pdf', breaks:'.jc-table tr, .jc-box, figure, .jc-sign, .inv-top, .jc-pbreak' }; }
 async function jobCardHTMLFor(j){
   const res = await call('getJobImages', { id: j.id });
   if(!res.ok){ toast(res.message, true); return null; }

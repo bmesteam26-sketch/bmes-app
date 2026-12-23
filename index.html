@@ -480,6 +480,11 @@ h3.dsec:first-of-type{margin-top:6px}
 .fsec{font-size:12px;font-weight:800;color:var(--orange);margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--line-2)}
 .card > .fsec:first-of-type,.card .fsec:first-child{border-top:0;padding-top:0;margin-top:2px}
 
+.sharebox{position:fixed;inset:0;background:rgba(10,20,40,.45);display:flex;align-items:flex-end;justify-content:center;z-index:200;padding:16px}
+.sharecard{background:#fff;border-radius:18px;padding:18px;width:100%;max-width:440px;box-shadow:0 10px 30px rgba(0,0,0,.25);margin-bottom:calc(70px + env(safe-area-inset-bottom))}
+.sharecard b{font-size:17px;display:block;word-break:break-word}
+.sharecard .btnrow .btn{flex:1}
+
 </style>
 </head>
 <body>
@@ -1962,6 +1967,32 @@ function confirmDelete(table, id, label, backHash){
     });
   };
 }
+// ---------- share sheet that works on iPhone ----------
+// Safari only opens the share menu straight after a tap. Making a PDF with photos takes a few
+// seconds, so by then Safari refuses. When that happens we show a "ready" box and the next tap
+// opens the share menu straight away.
+async function shareNow(data, label){
+  try { await navigator.share(data); return true; }
+  catch(err){
+    if(err && err.name === 'AbortError') return true;
+    if(!err || err.name !== 'NotAllowedError'){ toast("Couldn't open sharing: " + (err && err.message || err), true); return false; }
+  }
+  return new Promise(resolve => {
+    document.querySelectorAll('.sharebox').forEach(x => x.remove());
+    const box = document.createElement('div'); box.className = 'sharebox';
+    box.innerHTML = `<div class="sharecard"><b>${esc(label || 'Ready to send')}</b>
+      <p class="small muted">Tap Send to choose WhatsApp or another app.</p>
+      <div class="btnrow"><button class="btn wa" data-go>Send</button><button class="btn ghost" data-no>Cancel</button></div></div>`;
+    document.body.appendChild(box);
+    const close = v => { box.remove(); resolve(v); };
+    box.querySelector('[data-no]').onclick = () => close(false);
+    box.addEventListener('click', e => { if(e.target === box) close(false); });
+    box.querySelector('[data-go]').onclick = async () => {
+      try { await navigator.share(data); close(true); }
+      catch(err){ if(err && err.name === 'AbortError') return close(true); toast("Couldn't open sharing: " + (err && err.message || err), true); close(false); }
+    };
+  });
+}
 
 // ---------- BMES navigation icons: small coloured drawings (grey until their tab is open) ----------
 const BC = { N: '#0A1F44', B: '#1E5FD9', L: '#8FB5F5', O: '#E8622C', Y: '#F5B82E', S: '#9AA6B8', D: '#5B6779', W: '#FFFFFF', P: '#EEF3FC', R: '#D93B30', G: '#2E9E5B', K: '#C98B5E' };
@@ -2802,8 +2833,7 @@ async function shareWhatsApp(kind, id, btn){
     const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     const file = new File([bytes], D.pdf.filename, { type: 'application/pdf' });
     if(navigator.canShare && navigator.canShare({ files: [file] })){
-      try { await navigator.share({ files: [file], text, title: D.pdf.filename }); }
-      catch(err){ if(err && err.name !== 'AbortError') toast("Couldn't open sharing: " + err.message, true); }
+      await shareNow({ files: [file], text, title: D.pdf.filename }, D.pdf.filename + ' is ready');
       return;
     }
     // no file sharing here: save the PDF, then open WhatsApp with the message
@@ -4114,7 +4144,7 @@ async function askRating(j){
   if(res.netError) return toast("You're offline. Asking for a rating needs a connection.", true);
   if(!res.ok) return toast(res.message, true);
   if(navigator.share){
-    try { await navigator.share({ text: res.message }); return; } catch(err){ if(err && err.name === 'AbortError') return; }
+    if(await shareNow({ text: res.message }, 'Message ready')) return;
   }
   window.open('https://wa.me/?text=' + encodeURIComponent(res.message), '_blank', 'noopener');
 }
@@ -4155,7 +4185,7 @@ async function sharePortal(client, btn){
     if(r.netError) return toast('Making a client link needs a connection.', true);
     if(!r.ok) return toast(r.message, true);
     if(serverState) serverState.portals = r.portals; state.portals = r.portals;
-    if(navigator.share){ try { await navigator.share({ text: r.message }); return; } catch(err){ if(err && err.name === 'AbortError') return; } }
+    if(navigator.share){ if(await shareNow({ text: r.message }, 'Message ready')) return; }
     try { await navigator.clipboard.writeText(r.link); toast('Link copied. Paste it in WhatsApp or an email.'); }
     catch(e){ window.open('https://wa.me/?text=' + encodeURIComponent(r.message), '_blank', 'noopener'); }
   };

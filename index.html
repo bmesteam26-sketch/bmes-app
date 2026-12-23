@@ -446,6 +446,40 @@ table.inv-table tr.cat-row td{background:#eef2f8;font-weight:700;text-align:cent
 
 .phrow{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}.phrow b{width:56px;font-size:14px}.phrow .btn{flex:none}
 
+/* coloured drawings for the tabs */
+.nicon{display:block;flex:none}
+#bottomnav .nicon{width:30px;height:30px;padding:2px 12px;border-radius:16px;box-sizing:content-box;filter:grayscale(1) opacity(.6);transition:filter .2s,background .2s,transform .2s}
+#bottomnav a.on .nicon{filter:none;background:rgba(232,98,44,.14);transform:translateY(-1px)}
+#bottomnav a:active .nicon{transform:scale(.92)}
+#side .nicon{width:26px;height:26px;filter:grayscale(.85) opacity(.8)}
+#side a.on .nicon,#side a:hover .nicon{filter:none}
+.tile .nicon{width:40px;height:40px}
+.moregrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.moregrid a{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 8px 14px;background:#fff;border:1px solid var(--line);border-radius:16px;text-decoration:none;color:var(--ink);font-weight:600;font-size:13.5px;text-align:center;line-height:1.2}
+.moregrid a:active{transform:scale(.97)}
+.moregrid .nicon{width:46px;height:46px}
+@media (prefers-reduced-motion:reduce){#bottomnav .nicon{transition:none}}
+
+/* tidier layout */
+h3.dsec{margin:22px 2px 8px;font-size:13px;font-weight:800;letter-spacing:.02em;color:var(--muted);text-transform:none}
+h3.dsec span{font-weight:600;margin-left:4px}
+h3.dsec:first-of-type{margin-top:6px}
+.sidelabel{font-size:11.5px;font-weight:800;color:var(--muted);margin:16px 14px 4px}
+.setcard{padding:0;overflow:hidden}
+.setrow{border-bottom:1px solid var(--line-2)}.setrow:last-child{border-bottom:0}
+.setrow summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;min-height:44px}
+.setrow summary::-webkit-details-marker{display:none}
+.setrow summary::after{content:'';width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s;flex:none;margin-right:4px}
+.setrow[open] summary::after{transform:rotate(-135deg)}
+.setrow summary b{display:block;font-size:15px}.setrow summary small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.setrow[open] summary{background:var(--line-2)}
+.setbody{padding:6px 16px 16px}
+.savebar{position:sticky;bottom:calc(var(--nav-h, 64px) + 8px);z-index:5;background:var(--card, #fff);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 18px rgba(10,31,68,.12);align-items:center}
+.savebar .savenote{display:none;flex:1;color:var(--bad)}.savebar.dirty .savenote{display:block}
+@media (min-width:900px){.savebar{bottom:12px}}
+.fsec{font-size:12px;font-weight:800;color:var(--orange);margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--line-2)}
+.card > .fsec:first-of-type,.card .fsec:first-child{border-top:0;padding-top:0;margin-top:2px}
+
 </style>
 </head>
 <body>
@@ -1787,8 +1821,9 @@ function buildNav(){
   const items = navItems();
   const main = items.filter(i => i.key !== 'account');
   const bottom = main.length <= 5 ? main : main.slice(0, 4).concat([{ key:'more', label:'More', icon:'more' }]);
-  $('#bottomnav').innerHTML = bottom.map(i => `<a href="#/${i.key}" data-k="${i.key}">${icon(i.icon)}<span>${esc(i.label)}</span></a>`).join('');
-  $('#side').innerHTML = items.map(i => (i.key === 'account' ? '<div class="sep"></div>' : '') + `<a href="#/${i.key}" data-k="${i.key}">${icon(i.icon)}<span>${esc(i.label)}</span></a>`).join('');
+  $('#bottomnav').innerHTML = bottom.map(i => `<a href="#/${i.key}" data-k="${i.key}">${navIcon(i.icon)}<span>${esc(i.label)}</span></a>`).join('');
+  const sideLink = i => `<a href="#/${i.key}" data-k="${i.key}">${navIcon(i.icon)}<span>${esc(i.label)}</span></a>`;
+  $('#side').innerHTML = items.filter(i => i.key === 'home').map(sideLink).join('') + groupedNav(items).map(g => `<div class="sidelabel">${esc(g.label)}</div>` + g.items.map(sideLink).join('')).join('');
   $('#whoBtn').textContent = state.me.name;
   markNav();
 }
@@ -1926,6 +1961,81 @@ function confirmDelete(table, id, label, backHash){
       toast('Deleted.'); go(backHash);
     });
   };
+}
+
+// ---------- BMES navigation icons: small coloured drawings (grey until their tab is open) ----------
+const BC = { N: '#0A1F44', B: '#1E5FD9', L: '#8FB5F5', O: '#E8622C', Y: '#F5B82E', S: '#9AA6B8', D: '#5B6779', W: '#FFFFFF', P: '#EEF3FC', R: '#D93B30', G: '#2E9E5B', K: '#C98B5E' };
+const BMES_ICONS = {
+  // a control panel with a bar chart and a gauge
+  dash: `<rect x="2.5" y="4" width="27" height="19" rx="2.5" fill="${BC.N}"/><rect x="5" y="6.5" width="22" height="14" rx="1.2" fill="${BC.P}"/>
+    <rect x="7.5" y="14" width="2.6" height="4.5" fill="${BC.B}"/><rect x="11.3" y="11" width="2.6" height="7.5" fill="${BC.B}"/><rect x="15.1" y="12.5" width="2.6" height="6" fill="${BC.O}"/>
+    <path d="M19.5 17.5a3.6 3.6 0 0 1 7.2 0" fill="none" stroke="${BC.S}" stroke-width="1.8"/><path d="M23.1 17.5l1.8-2.6" stroke="${BC.O}" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M12 23l-1.5 4.5h11L20 23z" fill="${BC.D}"/><rect x="8" y="27" width="16" height="2" rx="1" fill="${BC.N}"/>`,
+  // a worker's home: house with a lightning bolt
+  home: `<path d="M3.5 15L16 4l12.5 11" fill="none" stroke="${BC.N}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M7 13.5V28h18V13.5L16 6z" fill="${BC.P}" stroke="${BC.N}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M17.4 11l-5 8h3.4l-1.4 6 5.4-8.2h-3.5z" fill="${BC.Y}" stroke="${BC.O}" stroke-width=".8" stroke-linejoin="round"/>`,
+  // a calendar with a clock
+  agenda: `<rect x="3" y="5.5" width="22" height="21" rx="2.5" fill="${BC.W}" stroke="${BC.N}" stroke-width="1.6"/><path d="M3 5.5h22v5.5H3z" fill="${BC.B}"/><path d="M8.5 3v5M19.5 3v5" stroke="${BC.N}" stroke-width="2" stroke-linecap="round"/>
+    <path d="M7 15h3M12 15h3M7 19h3M7 23h3M12 19h3" stroke="${BC.S}" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="23" cy="22" r="7" fill="${BC.O}"/><circle cx="23" cy="22" r="5.2" fill="${BC.W}"/><path d="M23 18.8V22l2.3 1.6" fill="none" stroke="${BC.N}" stroke-width="1.6" stroke-linecap="round"/>`,
+  // a spanner and screwdriver crossed over a toolbox
+  jobs: `<rect x="3" y="17" width="26" height="11" rx="2" fill="${BC.O}"/><path d="M3 21h26" stroke="#B84A1E" stroke-width="1.4"/><rect x="13.5" y="19.5" width="5" height="3.2" rx=".8" fill="${BC.N}"/>
+    <path d="M10.5 17v-2.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5V17" fill="none" stroke="${BC.N}" stroke-width="1.8"/>
+    <path d="M7 3.5a4 4 0 0 0 4.6 5.3l7.8 7.8 2-2-7.8-7.8A4 4 0 0 0 8.3 2.2L10.6 4.5 9.5 6.8 7.2 6z" fill="${BC.S}" stroke="${BC.D}" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M27.5 3.5l-8.5 8.5" stroke="${BC.D}" stroke-width="2" stroke-linecap="round"/><path d="M19.6 11.2l-3.6 3.6 1.6 1.6 3.6-3.6z" fill="${BC.B}"/>`,
+  // an invoice with a blue P stamp
+  invoices: `<path d="M7 3h13l5 5v20.5l-2.3-1.4-2.4 1.4-2.3-1.4-2.4 1.4-2.3-1.4-2.4 1.4L7 26.6z" fill="${BC.W}" stroke="${BC.N}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M20 3v5h5" fill="none" stroke="${BC.N}" stroke-width="1.6" stroke-linejoin="round"/><path d="M10.5 11.5h7M10.5 15h10M10.5 18.5h5" stroke="${BC.S}" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="20.5" cy="21" r="4" fill="${BC.B}"/><path d="M19.3 23.2v-4.4h1.6c.9 0 1.4.5 1.4 1.3s-.5 1.3-1.4 1.3h-1.6" fill="none" stroke="${BC.W}" stroke-width="1.2" stroke-linecap="round"/>`,
+  // a stack of gold coins with a P
+  payments: `<ellipse cx="13" cy="24" rx="9" ry="3.4" fill="${BC.Y}" stroke="#A87416" stroke-width="1.3"/><ellipse cx="13" cy="20.5" rx="9" ry="3.4" fill="${BC.Y}" stroke="#A87416" stroke-width="1.3"/><ellipse cx="13" cy="17" rx="9" ry="3.4" fill="#FFD35C" stroke="#A87416" stroke-width="1.3"/>
+    <circle cx="22" cy="11" r="7.5" fill="#FFD35C" stroke="#A87416" stroke-width="1.4"/><path d="M20 14.8V7.5h2.6c1.4 0 2.3.9 2.3 2.1s-.9 2.1-2.3 2.1H20" fill="none" stroke="#A87416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // a wallet with a receipt sticking out
+  expenses: `<path d="M9 4h11v9H9z" fill="${BC.W}" stroke="${BC.S}" stroke-width="1.2"/><path d="M11.5 7h6M11.5 10h4" stroke="${BC.S}" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="3" y="9.5" width="25" height="18" rx="3" fill="${BC.N}"/><path d="M3 13.5h25" stroke="#21375F" stroke-width="1.6"/>
+    <path d="M20 17h9.5v6H20a3 3 0 0 1 0-6z" fill="${BC.B}"/><circle cx="21" cy="20" r="1.5" fill="${BC.Y}"/>`,
+  // a certificate with a red ribbon seal
+  certificates: `<rect x="2.5" y="5" width="27" height="19" rx="2" fill="${BC.W}" stroke="${BC.N}" stroke-width="1.6"/><rect x="5" y="7.5" width="22" height="14" rx="1" fill="none" stroke="${BC.L}" stroke-width="1"/>
+    <path d="M8 11.5h10M8 15h8M8 18.5h6" stroke="${BC.S}" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M20 21l-1.6 8 2.8-1.6 2.8 1.6-1.6-8z" fill="${BC.R}"/><circle cx="22.4" cy="18" r="4.4" fill="${BC.O}" stroke="#B84A1E" stroke-width="1"/><path d="M20.6 18l1.2 1.2 2.4-2.6" fill="none" stroke="${BC.W}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // a clipboard with a turning arrow (contracts that repeat)
+  repeat: `<rect x="4" y="5" width="19" height="23" rx="2.5" fill="${BC.D}"/><rect x="6.5" y="8" width="14" height="17.5" rx="1" fill="${BC.W}"/><rect x="9" y="3" width="9" height="4.5" rx="1.5" fill="${BC.N}"/>
+    <path d="M9 12h9M9 15.5h7M9 19h5" stroke="${BC.S}" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="23.5" cy="22.5" r="6.5" fill="${BC.B}"/><path d="M20.5 22.5a3 3 0 1 0 1-2.2" fill="none" stroke="${BC.W}" stroke-width="1.6" stroke-linecap="round"/><path d="M20.1 18.3l1.6 2.1-2.4.6" fill="none" stroke="${BC.W}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // a statement with columns and a total
+  statements: `<rect x="5" y="3" width="22" height="26" rx="2.5" fill="${BC.W}" stroke="${BC.N}" stroke-width="1.6"/><path d="M5 9h22" stroke="${BC.N}" stroke-width="1.6"/><rect x="8" y="5.3" width="9" height="2" rx="1" fill="${BC.O}"/>
+    <path d="M8.5 13h8M20 13h4M8.5 16.5h8M20 16.5h4M8.5 20h8M20 20h4" stroke="${BC.S}" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="8" y="23" width="16" height="3.4" rx="1" fill="${BC.B}"/>`,
+  // three workers' hard hats
+  team: `<path d="M3 21a6 6 0 0 1 12 0z" fill="${BC.Y}"/><rect x="1.5" y="20.5" width="15" height="2.4" rx="1.2" fill="#C9921A"/>
+    <path d="M17 21a6 6 0 0 1 12 0z" fill="${BC.B}"/><rect x="15.5" y="20.5" width="15" height="2.4" rx="1.2" fill="#1546A6"/>
+    <path d="M9.5 13.5a6.5 6.5 0 0 1 13 0z" fill="${BC.O}"/><rect x="8" y="13" width="16" height="2.6" rx="1.3" fill="#B84A1E"/><path d="M16 7v6" stroke="#FFB08F" stroke-width="1.6"/>
+    <path d="M4 26.5h24" stroke="${BC.S}" stroke-width="2" stroke-linecap="round"/>`,
+  // a gear with a lightning bolt
+  settings: `<path d="M14 3h4l.7 3.3 2.4 1 2.8-1.9 2.8 2.8-1.9 2.8 1 2.4L29 14v4l-3.3.7-1 2.4 1.9 2.8-2.8 2.8-2.8-1.9-2.4 1-.7 3.2h-4l-.7-3.2-2.4-1-2.8 1.9-2.8-2.8 1.9-2.8-1-2.4L3 18v-4l3.3-.7 1-2.4-1.9-2.8 2.8-2.8 2.8 1.9 2.4-1z" fill="${BC.N}"/>
+    <circle cx="16" cy="16" r="6.2" fill="${BC.P}"/><path d="M17.2 11.8l-3.6 5h2.4l-1 3.6 3.6-5.2h-2.4z" fill="${BC.Y}" stroke="${BC.O}" stroke-width=".7" stroke-linejoin="round"/>`,
+  // a technician in a hard hat
+  account: `<circle cx="16" cy="15.5" r="5.6" fill="${BC.K}"/><path d="M5 29c.8-5.5 5.4-8.5 11-8.5S26.2 23.5 27 29z" fill="${BC.B}"/><path d="M13 21.5l3 4 3-4" fill="none" stroke="${BC.W}" stroke-width="1.4"/>
+    <path d="M9.5 13a6.5 6.5 0 0 1 13 0z" fill="${BC.O}"/><rect x="8" y="12.5" width="16" height="2.4" rx="1.2" fill="#B84A1E"/><path d="M16 6.6v6" stroke="#FFB08F" stroke-width="1.5"/>`,
+  // three hex nuts
+  more: `${[7, 16, 25].map((x, i) => `<path d="M${x - 4} 16l2-3.5h4l2 3.5-2 3.5h-4z" fill="${[BC.S, BC.O, BC.B][i]}" stroke="${BC.D}" stroke-width="1"/><circle cx="${x}" cy="16" r="1.4" fill="${BC.W}"/>`).join('')}`,
+  // a warning sign (breakdown tile)
+  alert: `<path d="M16 3.5L30 28H2z" fill="${BC.Y}" stroke="${BC.R}" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 11v8" stroke="${BC.N}" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="23.3" r="1.6" fill="${BC.N}"/>`
+};
+const navIcon = k => BMES_ICONS[k] ? `<svg class="nicon" viewBox="0 0 32 32" aria-hidden="true">${BMES_ICONS[k]}</svg>` : icon(k);
+
+// how the menu is grouped
+const NAV_GROUPS = [
+  ['Work', ['agenda', 'jobs', 'contracts']],
+  ['Money', ['invoices', 'payments', 'expenses', 'statements']],
+  ['Documents', ['certificates']],
+  ['People and setup', ['team', 'settings', 'account']]
+];
+function groupedNav(items){
+  const out = [], used = new Set();
+  NAV_GROUPS.forEach(([label, keys]) => { const g = keys.map(k => items.find(i => i.key === k)).filter(Boolean); if(g.length){ out.push({ label, items: g }); g.forEach(i => used.add(i.key)); } });
+  const rest = items.filter(i => !used.has(i.key) && i.key !== 'home'); if(rest.length) out.push({ label: 'Other', items: rest });
+  return out;
 }
 
 // =====================================================================
@@ -2993,7 +3103,7 @@ route('home', (v) => {
     ${head('Hi ' + first)}
     <p class="muted" style="margin:-8px 0 14px">You've finished ${jobsMonth} job${jobsMonth === 1 ? '' : 's'} this month.</p>
     ${can('jobs') ? `<div class="card agcard" style="margin-bottom:12px"><div class="aghead"><div><b>Today</b><div class="small muted">${myToday.length ? (leftToday ? leftToday + ' still to do' : 'All done for today') : 'Nothing booked for you today'}</div></div><a class="btn sm ghost" href="#/agenda">Full agenda</a></div>${myToday.length ? `<div class="list flat">${myToday.map(j => agendaRow(j, { showDate: j.date !== today })).join('')}</div>` : ''}</div>` : ''}
-    <div class="tiles">${tiles.map(t => `<a class="tile" href="${t[0]}">${icon(t[1])}<b>${t[2]}</b><span>${t[3]}</span></a>`).join('')}</div>
+    <div class="tiles">${tiles.map(t => `<a class="tile" href="${t[0]}">${navIcon(t[1])}<b>${t[2]}</b><span>${t[3]}</span></a>`).join('')}</div>
     <div class="card"><h2>Your recent entries</h2>
       ${recent.length ? `<div class="list" style="border:0">${recent.map(r => `<a class="item" href="${r.h}" style="padding-left:0;padding-right:0"><div class="main"><div class="t">${esc(r.t)}</div><div class="s">${esc(r.s)}</div></div><div class="r small muted">${esc(fmtDate(r.date))}</div></a>`).join('')}</div>` : '<div class="empty"><b>Nothing yet</b>What you add shows up here.</div>'}
     </div>`;
@@ -3002,7 +3112,7 @@ route('home', (v) => {
 
 route('more', (v) => {
   const items = navItems().filter(i => i.key !== 'home');
-  v.innerHTML = head('More') + `<div class="list">${items.map(i => `<a class="item" href="#/${i.key}" style="align-items:center"><span style="width:24px;color:var(--orange)">${icon(i.icon)}</span><div class="main"><div class="t">${esc(i.label)}</div></div></a>`).join('')}</div>`;
+  v.innerHTML = head('More') + groupedNav(items).map(g => `<h3 class="dsec">${esc(g.label)}</h3><div class="moregrid">${g.items.map(i => `<a href="#/${i.key}">${navIcon(i.icon)}<span>${esc(i.label)}</span></a>`).join('')}</div>`).join('');
 });
 
 // ===================== JOBS =====================
@@ -3140,15 +3250,18 @@ function jobForm(v, id, q){
       ${q.finish === '1' ? '<div class="notice">Tap what you did (or type it), then save to mark the job done.</div>' : ''}
       ${urgentNew ? '<div class="notice bad"><b>Emergency call-out.</b> Saving this emails the boss straight away. Fill in the client, what is wrong and who is going.</div>' : ''}${ratingBox}
       ${siteBox(j)}
-      ${dateStatus}${urgentField}${clientField}${locTime}${svcField}
+      <div class="fsec">When</div>
+      ${dateStatus}${urgentField}
+      <div class="fsec">Client and work</div>
+      ${clientField}${locTime}${svcField}
       ${boss || !j || !isBooked(j) ? fArea('jTask', 'What needs doing', r.task, { rows:2, ph:'The fault or the work the client asked for' }) : ''}
       ${boss || !j || !isBooked(j) ? fInput('jContact', 'Contact at the site (optional)', r.contact, { ph:'Name and phone number' }) : ''}
       ${boss ? `<div class="field"><label>Who is doing it</label><div class="whobox">${users.map(u => `<label class="check"><input type="checkbox" value="${u.id}" ${assigned.indexOf(u.id) >= 0 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') || '<span class="small muted">Add employees under Team first.</span>'}</div></div>` : ''}
-      <div id="doneBox">${descField}${jobCardField(r)}${techField}</div>
+      <div id="doneBox"><div class="fsec">What was done</div>${descField}${techField}${jobCardField(r)}</div>
       ${notesField}
       ${clientDatalist()}
-      ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave">${j ? 'Save' : 'Book job'}</button></div>` : ''}
-      ${j && !PLANNED(j.status) ? `<div class="btnrow mt">${j.jobCardNo ? `<a class="btn" href="#/jobcard/${j.id}">Job card ${esc(j.jobCardNo)}</a>` : ''}${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}${s.ratingOn !== 'no' && !j.rating ? `<button class="btn ghost" id="jRate">${icon('star','style="width:16px;height:16px"')} Ask the client for a rating</button>` : ''}</div>` : ''}
+      ${canEdit ? `<div class="btnrow mt"><button class="btn orange" id="jSave" style="flex:1">${j ? 'Save' : 'Book job'}</button></div>` : ''}
+      ${j && !PLANNED(j.status) ? `<div class="fsec">Next steps</div><div class="btnrow">${j.jobCardNo ? `<a class="btn" href="#/jobcard/${j.id}">Job card ${esc(j.jobCardNo)}</a>` : ''}${can('invoices') && !j.invoiceNo ? `<a class="btn ghost" href="#/invoices/new?job=${j.id}">Make invoice</a><a class="btn ghost" href="#/invoices/new?type=Quote&job=${j.id}">Make quote</a>` : ''}${can('certificates') ? `<a class="btn ghost" href="#/certificates/new?job=${j.id}">Make certificate</a>` : ''}${s.ratingOn !== 'no' && !j.rating ? `<button class="btn ghost" id="jRate">${icon('star','style="width:16px;height:16px"')} Ask the client for a rating</button>` : ''}</div>` : ''}
       ${j && boss ? '<div class="btnrow mt"><button class="btn danger" id="jDel">Delete</button></div>' : ''}
       ${j ? `<p class="small muted mt">${isBooked(j) ? 'Booked' : 'Logged'} by ${esc(j.createdByName)} on ${esc(fmtDate((j.createdAt||'').slice(0,10)))}${j.assignedNames ? ' · given to ' + esc(j.assignedNames) : ''}${j.doneAt ? ' · finished ' + esc(fmtDate(j.doneAt.slice(0,10))) : ''}</p>` : ''}`;
   }
@@ -3933,8 +4046,43 @@ route('settings', (v) => {
     const res = await call('saveSettings', { settings: out });
     if(!res.ok) return toast(res.message, true);
     toast('Settings saved.');
+    $('#stSave').closest('.savebar').classList.remove('dirty');
   });
+  organizeSettings(v);
 });
+// settings: one folding row per topic, grouped, with the save button always in reach
+const SETTING_GROUPS = [
+  ['Your business', [['Company details', 'Name, address and contacts on documents'], ['Banking details', 'Shown on invoices and statements'], ['Numbers and money', 'Next numbers, VAT, when an invoice is overdue'], ['Certificate defaults', 'Wording that fills new certificates']]],
+  ['Jobs', [['Emergency call-outs', 'Breakdown alerts, call-out and after-hours fees'], ['Contracts', 'How far ahead visits are booked'], ['Arriving and leaving site', 'Time and place at Start and Mark done'], ['Lists', 'Types of work, expense categories, payment methods, phrases']]],
+  ['Emails and clients', [['Email', 'The message sent with documents'], ['Automatic emails', 'Morning summary, payment reminders, renewals'], ['Client ratings', 'The rating request message'], ['Client pages', 'Private client links and who opened them'], ['Find emails in', "Search the boss's Gmail for client addresses"]]]
+];
+function organizeSettings(v){
+  const cards = $$('.card', v).filter(c => c.querySelector('h2'));
+  const holder = document.createElement('div'); holder.className = 'setgroups';
+  const used = new Set();
+  const fold = (card, hint) => {
+    used.add(card);
+    const h = card.querySelector('h2'), title = h.textContent; h.remove();
+    const d = document.createElement('details'); d.className = 'setrow';
+    d.innerHTML = `<summary><span><b>${esc(title)}</b><small>${esc(hint)}</small></span></summary>`;
+    if(card.id){ d.id = card.id; }
+    const body = document.createElement('div'); body.className = 'setbody';
+    while(card.firstChild) body.appendChild(card.firstChild);
+    d.appendChild(body); return d;
+  };
+  SETTING_GROUPS.forEach(([label, rows]) => {
+    const list = rows.map(([t, hint]) => { const c = cards.find(x => !used.has(x) && x.querySelector('h2').textContent.trim().startsWith(t)); return c ? fold(c, hint) : null; }).filter(Boolean);
+    if(!list.length) return;
+    holder.insertAdjacentHTML('beforeend', `<h3 class="dsec">${esc(label)}</h3>`);
+    const box = document.createElement('div'); box.className = 'card setcard'; list.forEach(d => box.appendChild(d)); holder.appendChild(box);
+  });
+  const left = cards.filter(c => !used.has(c));
+  if(left.length){ holder.insertAdjacentHTML('beforeend', '<h3 class="dsec">Other</h3>'); const box = document.createElement('div'); box.className = 'card setcard'; left.forEach(c => box.appendChild(fold(c, ''))); holder.appendChild(box); }
+  const cols = $('.cols2', v); (cols || cards[0]).before(holder); $$('.cols2', v).forEach(c => c.remove()); cards.forEach(c => c.remove());
+  const bar = $('#stSave').closest('.btnrow'); bar.classList.add('savebar'); bar.insertAdjacentHTML('afterbegin', '<span class="small savenote">You have changes that are not saved yet.</span>');
+  v.addEventListener('input', e => { if(e.target.id && e.target.id.startsWith('st_')) bar.classList.add('dirty'); });
+  v.addEventListener('change', e => { if(e.target.id && e.target.id.startsWith('st_')) bar.classList.add('dirty'); });
+}
 
 // ===================== ACCOUNT =====================
 route('account', (v) => {
@@ -4313,7 +4461,14 @@ function renderDashboard(v){
   const pct = invoiced ? Math.round(100 * collected / invoiced) : 0;
   v.innerHTML = `
     <div class="pagehead"><h1>Dashboard</h1><div class="sp"></div><span class="small muted">Boss only</span></div>
+    <a class="card agtoday" href="#/agenda"><div><b>Today's agenda</b><div class="small muted">${todayJobs.length ? `${todayJobs.length} job${todayJobs.length === 1 ? '' : 's'} booked · ${todayDone} done` : 'Nothing booked yet'}${lateJobs.length ? ` · <span style="color:var(--bad)">${lateJobs.length} not finished from earlier days</span>` : ''}</div></div><span class="btn sm ghost">Open</span></a>
+    ${openJobs.length || openQuotes.length || certRows.length ? `<div class="notice">${[
+      openJobs.length ? `<a href="#/jobs" onclick="UI.seg.jobs='open'">${openJobs.length} finished job${openJobs.length === 1 ? '' : 's'} not invoiced yet</a>` : '',
+      openQuotes.length ? `<a href="#/invoices" onclick="UI.seg.inv='Quote'">${openQuotes.length} open quote${openQuotes.length === 1 ? '' : 's'}</a>` : '',
+      certRows.length ? `${certRows.length} certificate${certRows.length === 1 ? '' : 's'} due for renewal (below)` : ''
+    ].filter(Boolean).join(' · ')}</div>` : ''}
     <div class="seg" id="dseg" style="margin-bottom:12px">${[['month','This month'],['3m','3 months'],['year','This year'],['12m','12 months'],['all','All time']].map(([k,l]) => `<button data-k="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <h3 class="dsec">Money <span>${esc(perLabel)}</span></h3>
     <div class="kpis">
       <div class="kpi"><div class="l">Invoiced</div><div class="v">${money(invoiced)}</div><div class="d">${invP.length} invoices, ${perLabel}</div></div>
       <div class="kpi"><div class="l">Collected</div><div class="v">${money(collected)}</div><div class="d">${payP.length} payments${invoiced ? ' · ' + pct + '% of invoiced' : ''}</div></div>
@@ -4322,37 +4477,38 @@ function renderDashboard(v){
       <div class="kpi"><div class="l">Owed to BMES now</div><div class="v">${money(owed)}</div><div class="d">${unpaid.length} unpaid invoices</div></div>
       <div class="kpi"><div class="l">Overdue</div><div class="v" style="color:${overdueAmt > 0 ? 'var(--bad)' : 'inherit'}">${money(overdueAmt)}</div><div class="d">${overdue.length} invoices over ${od} days</div></div>
     
+    </div>
+    <h3 class="dsec">Work <span>${esc(perLabel)}</span></h3>
+    <div class="kpis">
       <div class="kpi"><div class="l">Jobs done</div><div class="v">${jobsP.length}</div><div class="d">${perLabel}</div></div>
       <div class="kpi"><div class="l">Not invoiced yet</div><div class="v">${d.Jobs.filter(j => isDoneJob(j) && !j.invoiceNo).length}</div><div class="d">Finished jobs with no invoice</div></div>
       ${(() => { const rj = jobsP.filter(j => Number(j.rating) > 0); const avg = rj.length ? (rj.reduce((t, j) => t + Number(j.rating), 0) / rj.length).toFixed(1) : '–'; return `<div class="kpi"><div class="l">Client rating</div><div class="v">${avg}${rj.length ? ' <span class="stars">★</span>' : ''}</div><div class="d">${rj.length ? rj.length + ' rating' + (rj.length === 1 ? '' : 's') + ', ' + perLabel : 'No ratings yet, ' + perLabel}</div></div>`; })()}
       ${(() => { const u = d.Jobs.filter(j => j.priority === 'urgent' && PLANNED(j.status)); return `<a class="kpi" href="#/agenda" style="text-decoration:none;color:inherit"><div class="l">Urgent call-outs open</div><div class="v" style="color:${u.length ? 'var(--bad)' : 'inherit'}">${u.length}</div><div class="d">${d.Jobs.filter(j => j.priority === 'urgent' && j.date >= from && j.date <= to).length} breakdowns, ${perLabel}</div></a>`; })()}
       <div class="kpi"><div class="l">Certificates due</div><div class="v">${certRows.length}</div><div class="d">Ending soon or expired</div></div>
     </div>
-    <a class="card agtoday" href="#/agenda"><div><b>Today's agenda</b><div class="small muted">${todayJobs.length ? `${todayJobs.length} job${todayJobs.length === 1 ? '' : 's'} booked · ${todayDone} done` : 'Nothing booked yet'}${lateJobs.length ? ` · <span style="color:var(--bad)">${lateJobs.length} not finished from earlier days</span>` : ''}</div></div><span class="btn sm ghost">Open</span></a>
-    ${openJobs.length || openQuotes.length || certRows.length ? `<div class="notice">${[
-      openJobs.length ? `<a href="#/jobs" onclick="UI.seg.jobs='open'">${openJobs.length} finished job${openJobs.length === 1 ? '' : 's'} not invoiced yet</a>` : '',
-      openQuotes.length ? `<a href="#/invoices" onclick="UI.seg.inv='Quote'">${openQuotes.length} open quote${openQuotes.length === 1 ? '' : 's'}</a>` : '',
-      certRows.length ? `${certRows.length} certificate${certRows.length === 1 ? '' : 's'} due for renewal (below)` : ''
-    ].filter(Boolean).join(' · ')}</div>` : ''}
+    <h3 class="dsec">Money over time</h3>
     <div class="card"><h2>Month by month <span class="muted">last 12 months</span></h2>
       <div class="legend">${['inv','col','exp'].map(k => `<span><i style="background:${SERIES[k].hex}"></i>${SERIES[k].l}</span>`).join('')}</div>
       <div class="chart" id="chMonthly"></div>
       <details class="tv"><summary>Show as a table</summary><div class="tblwrap"><table class="tbl"><thead><tr><th>Month</th><th class="n">Invoiced</th><th class="n">Collected</th><th class="n">Expenses</th><th class="n">Left over</th></tr></thead><tbody>${months.slice().reverse().map(m => `<tr><td>${m.full}</td><td class="n">${money(m.inv)}</td><td class="n">${money(m.col)}</td><td class="n">${money(m.exp)}</td><td class="n">${money(m.col - m.exp)}</td></tr>`).join('')}</tbody></table></div></details>
     </div>
     <div class="card"><h2>Collected minus expenses <span class="muted">by month</span></h2><div class="chart" id="chNet"></div></div>
-    <div class="cols2 mt">
+    <h3 class="dsec">Who owes BMES</h3>
+    <div class="cols2">
       <div class="card"><h2>Unpaid money by age</h2>${unpaid.length ? hbars(ages, AGE_COLORS) + `<p class="small muted mt">${ages.map(a => a.n).join(' / ')} invoices in each age band</p>` : '<div class="empty">Nothing unpaid. Nice.</div>'}</div>
       <div class="card"><h2>Who owes the most</h2>${oweRows.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Client</th><th class="n">Invoices</th><th class="n">Oldest</th><th class="n">Owes</th></tr></thead><tbody>${oweRows.map(o => `<tr><td><a href="#/statements?client=${encodeURIComponent(o.c)}">${esc(o.c)}</a></td><td class="n">${o.n}</td><td class="n">${o.old}d</td><td class="n"><b>${money(o.v)}</b></td></tr>`).join('')}</tbody></table></div><p class="small muted mt">Tap a client to make their statement.</p>` : '<div class="empty">Nobody owes anything.</div>'}</div>
     </div>
-    <div class="cols2 mt">
+    <h3 class="dsec">Clients, spending and team</h3>
+    <div class="cols2">
       <div class="card"><h2>Expenses by category <span class="muted">${perLabel}</span></h2>${catRows.length ? hbars(catRows, '#00b894') : '<div class="empty">No expenses in this period.</div>'}</div>
       <div class="card"><h2>Best clients <span class="muted">invoiced, ${perLabel}</span></h2>${topRows.length ? hbars(topRows, '#257de0') : '<div class="empty">No invoices in this period.</div>'}</div>
     </div>
-    <div class="cols2 mt">
+    <div class="cols2">
       <div class="card"><h2>Team <span class="muted">${perLabel}</span></h2>${teamRows.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th class="n">Jobs</th><th class="n">Invoiced</th><th class="n">Payments in</th><th class="n">Spent</th></tr></thead><tbody>${teamRows.map(t => `<tr><td>${esc(t.n)}</td><td class="n">${t.jobs}</td><td class="n">${t.invN ? money(t.inv) : '—'}</td><td class="n">${t.pay ? money(t.pay) : '—'}</td><td class="n">${t.exp ? money(t.exp) : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No activity in this period.</div>'}</div>
       <div class="card"><h2>How clients paid <span class="muted">${perLabel}</span></h2>${methRows.length ? hbars(methRows, '#257de0') : '<div class="empty">No payments in this period.</div>'}</div>
     </div>
-    <div class="mt">${certsDueCard(certRows, 'A good time to call these clients and book the next service.')}</div>`;
+    <h3 class="dsec">Certificates to renew</h3>
+    <div>${certsDueCard(certRows, 'A good time to call these clients and book the next service.')}</div>`;
   $$('#dseg button').forEach(b => b.onclick = () => { UI.seg.dash = b.dataset.k; render(); });
   const draw = () => { const a = $('#chMonthly'), b = $('#chNet'); if(a) monthlyChart(a, months); if(b) netChart(b, months); };
   chartJobs.push(draw);

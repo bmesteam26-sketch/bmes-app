@@ -1,12 +1,12 @@
 {
- "name": "BMES",
- "short_name": "BMES",
- "description": "Jobs, agenda, invoices and payments for Bakery Maintenance & Electrical Solutions",
+ "name": "BMES Farm",
+ "short_name": "BMES Farm",
+ "description": "Orders, deliveries, payments, stock and expenses for BMES Farm",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
- "background_color": "#071630",
- "theme_color": "#071630",
+ "background_color": "#F4EFDE",
+ "theme_color": "#0F2E19",
  "icons": [
   {
    "src": "icon-192.png",
